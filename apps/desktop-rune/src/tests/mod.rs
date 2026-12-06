@@ -1,35 +1,112 @@
-//! Headless Rune tests for the Cellar preview shell.
+//! Headless Rune tests: theme tokens, bundled assets, shell layout, the async
+//! bridge, and the global shortcut table.
 //!
-//! [`rune::Runtime`] exercises the retained tree, layout and paint without opening a window, so
-//! these cover the theme tokens, the bundled icon and engine lookups, and the shell's layout
-//! contract (34 point titlebar, collapsing sidebar, 22 point status bar).
+//! [`rune::Runtime`] exercises the retained tree, layout, and paint without
+//! opening a window, so every assertion here runs in CI.
 
+mod bridge;
+mod menu;
+mod render;
+mod shell;
+
+use rune::Color;
+use rune::Icon;
 use rune::color::srgb_encode;
-use rune::{Color, Env, Icon, Runtime};
 
 use crate::assets::{self, BUNDLED_FONTS};
+use crate::state::CellarApp;
 use crate::theme::{
-    cellar_kit, opaque_over, visible_accent, CellarPalette, CellarTheme, DEFAULT_ACCENT,
-    DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MONO_FAMILY,
+    CellarPalette, CellarTheme, DEFAULT_ACCENT, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE,
+    MONO_FAMILY, cellar_kit, opaque_over, visible_accent,
 };
-use crate::{
-    titlebar_lead, view, Shell, DEFAULT_SIDEBAR_WIDTH, MIN_MAIN_WIDTH, MIN_SIDEBAR_WIDTH,
-    MIN_SIZE, DEFAULT_SIZE, STATUS_BAR_HEIGHT, TITLEBAR_HEIGHT, TRAFFIC_LIGHTS,
-};
+
+/// A headless app with no saved connections and no disk-backed state.
+pub fn headless() -> CellarApp {
+    CellarApp::headless(Vec::new())
+}
 
 /// Every `icons/*.svg` name the GPUI client resolved, including aliases.
 const GPUI_ICON_NAMES: &[&str] = &[
-    "asterisk", "bolt", "book-open", "bookmark", "bot", "bracket", "cellar-mark", "check",
-    "chevron-down", "chevron-left", "chevron-right", "chevrons-down", "close", "cloud", "commit",
-    "context", "copy", "database", "diagram", "diff", "download", "edit", "ellipsis", "expand",
-    "eye", "eye-off", "file-text", "filter", "folder", "folder-open", "folder-plus", "format",
-    "gallery-vertical-end", "grid-check", "grid-search", "history", "index", "info", "layout",
-    "layout-dashboard", "lock", "null", "panel-bottom", "panel-left", "panel-right", "paperclip",
-    "play", "play-small", "plus", "power", "refresh", "schema", "search", "send", "settings",
-    "sort-asc", "sort-desc", "sparkles", "spinner", "split-horizontal", "split-vertical", "ssh",
-    "star", "stop", "table", "terminal", "trash", "tree", "triangle-alert", "type-bool",
-    "type-calendar", "type-hash", "type-json", "type-key", "type-link", "type-text", "undo",
-    "upload", "user", "wrap",
+    "asterisk",
+    "bolt",
+    "book-open",
+    "bookmark",
+    "bot",
+    "bracket",
+    "cellar-mark",
+    "check",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "chevrons-down",
+    "close",
+    "cloud",
+    "commit",
+    "context",
+    "copy",
+    "database",
+    "diagram",
+    "diff",
+    "download",
+    "edit",
+    "ellipsis",
+    "expand",
+    "eye",
+    "eye-off",
+    "file-text",
+    "filter",
+    "folder",
+    "folder-open",
+    "folder-plus",
+    "format",
+    "gallery-vertical-end",
+    "grid-check",
+    "grid-search",
+    "history",
+    "index",
+    "info",
+    "layout",
+    "layout-dashboard",
+    "lock",
+    "null",
+    "panel-bottom",
+    "panel-left",
+    "panel-right",
+    "paperclip",
+    "play",
+    "play-small",
+    "plus",
+    "power",
+    "refresh",
+    "schema",
+    "search",
+    "send",
+    "settings",
+    "sort-asc",
+    "sort-desc",
+    "sparkles",
+    "spinner",
+    "split-horizontal",
+    "split-vertical",
+    "ssh",
+    "star",
+    "stop",
+    "table",
+    "terminal",
+    "trash",
+    "tree",
+    "triangle-alert",
+    "type-bool",
+    "type-calendar",
+    "type-hash",
+    "type-json",
+    "type-key",
+    "type-link",
+    "type-text",
+    "undo",
+    "upload",
+    "user",
+    "wrap",
 ];
 
 /// The 11 `assets/engines/*.svg` marks, in `Engine` order.
@@ -47,44 +124,21 @@ const ENGINE_ICONS: &[&Icon] = &[
     &assets::PLANETSCALE,
 ];
 
-fn hex(color: Color) -> u32 {
+pub(crate) fn hex(color: Color) -> u32 {
     let channel = |value: f32| (srgb_encode(value).clamp(0., 1.) * 255.).round() as u32;
     (channel(color.r) << 16) | (channel(color.g) << 8) | channel(color.b)
 }
 
-fn alpha(color: Color) -> f32 {
+pub(crate) fn alpha(color: Color) -> f32 {
     color.a
 }
 
-fn dark_palette() -> CellarPalette {
+pub(crate) fn dark_palette() -> CellarPalette {
     CellarTheme::dark().palette
 }
 
-fn light_palette() -> CellarPalette {
+pub(crate) fn light_palette() -> CellarPalette {
     CellarTheme::light().palette
-}
-
-fn runtime(size: (f32, f32)) -> Runtime<Shell> {
-    let mut runtime = Runtime::new(Shell::default(), view, size, Env::new(true, 1.0));
-    runtime.frame(0.0);
-    runtime
-}
-
-fn rect(runtime: &Runtime<Shell>, key: &str) -> [f32; 4] {
-    runtime
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("no element keyed {key:?}"))
-        .rect
-}
-
-fn texts(runtime: &Runtime<Shell>) -> Vec<String> {
-    runtime
-        .elements()
-        .into_iter()
-        .filter_map(|element| element.text)
-        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -173,7 +227,8 @@ fn density_and_scale_follow_the_cellar_metrics() {
     assert!((compact.tab_height - 30. * scale).abs() < 1e-6);
     assert!((compact.px(10.) - 10. * scale).abs() < 1e-6);
 
-    let comfortable = CellarTheme::new(true, DEFAULT_ACCENT, DEFAULT_FONT_SIZE, false, MONO_FAMILY).palette;
+    let comfortable =
+        CellarTheme::new(true, DEFAULT_ACCENT, DEFAULT_FONT_SIZE, false, MONO_FAMILY).palette;
     assert!((comfortable.row_height - 28. * scale).abs() < 1e-6);
     assert!((comfortable.tab_height - 34. * scale).abs() < 1e-6);
 
@@ -192,7 +247,10 @@ fn accent_overrides_stay_visible_against_the_page() {
             let accent = visible_accent(candidate, dark);
             let luminance = accent.luminance();
             let ratio = (luminance.max(background) + 0.05) / (luminance.min(background) + 0.05);
-            assert!(ratio >= 2.2, "accent {candidate:#08x} (dark: {dark}) contrast {ratio}");
+            assert!(
+                ratio >= 2.2,
+                "accent {candidate:#08x} (dark: {dark}) contrast {ratio}"
+            );
         }
     }
     // The default accent already clears the floor, so it is untouched.
@@ -270,7 +328,10 @@ fn light_kit_tracks_the_light_palette() {
 fn sfnt_magic(font: &[u8]) -> bool {
     matches!(
         &font[..4],
-        [0x00, 0x01, 0x00, 0x00] | [b'O', b'T', b'T', b'O'] | [b't', b'r', b'u', b'e'] | [b't', b't', b'c', b'f']
+        [0x00, 0x01, 0x00, 0x00]
+            | [b'O', b'T', b'T', b'O']
+            | [b't', b'r', b'u', b'e']
+            | [b't', b't', b'c', b'f']
     )
 }
 
@@ -284,8 +345,10 @@ fn every_bundled_font_is_an_sfnt_face() {
     }
     // Four families, each with latin + latin-ext, roman + italic faces.
     assert_eq!(BUNDLED_FONTS.len(), 4 * 4);
-    let unique: std::collections::BTreeSet<usize> =
-        BUNDLED_FONTS.iter().map(|font| font.as_ptr() as usize).collect();
+    let unique: std::collections::BTreeSet<usize> = BUNDLED_FONTS
+        .iter()
+        .map(|font| font.as_ptr() as usize)
+        .collect();
     assert_eq!(unique.len(), 16);
 }
 
@@ -294,14 +357,29 @@ fn ui_icon_lookup_is_complete_and_svg_backed() {
     for name in GPUI_ICON_NAMES {
         let found = assets::icon(name).unwrap_or_else(|| panic!("icon {name:?} is missing"));
         assert!(found.body.contains("<svg"), "icon {name:?} has no SVG root");
-        assert!(found.view_box().is_some(), "icon {name:?} has no usable viewBox");
+        assert!(
+            found.view_box().is_some(),
+            "icon {name:?} has no usable viewBox"
+        );
     }
-    assert_eq!(assets::icon("icons/search.svg").map(|icon| icon.name), Some("search"));
-    assert_eq!(assets::icon("icons/check").map(|icon| icon.name), Some("check"));
+    assert_eq!(
+        assets::icon("icons/search.svg").map(|icon| icon.name),
+        Some("search")
+    );
+    assert_eq!(
+        assets::icon("icons/check").map(|icon| icon.name),
+        Some("check")
+    );
     assert_eq!(assets::icon("asterisk").map(|icon| icon.name), Some("bot"));
-    assert_eq!(assets::icon("book-open").map(|icon| icon.name), Some("history"));
+    assert_eq!(
+        assets::icon("book-open").map(|icon| icon.name),
+        Some("history")
+    );
     assert_eq!(assets::icon("sparkles").map(|icon| icon.name), Some("bot"));
-    assert_eq!(assets::icon("icons/gallery-vertical-end.svg").map(|icon| icon.name), Some("cellar-mark"));
+    assert_eq!(
+        assets::icon("icons/gallery-vertical-end.svg").map(|icon| icon.name),
+        Some("cellar-mark")
+    );
     assert!(assets::icon("nope").is_none());
     assert!(assets::icon("").is_none());
 }
@@ -319,9 +397,21 @@ fn engine_marks_are_all_present_and_distinct() {
     assert_eq!(ENGINE_ICONS.len(), 11);
     let mut names = std::collections::BTreeSet::new();
     for icon in ENGINE_ICONS {
-        assert!(icon.body.contains("<svg"), "engine {} has no SVG root", icon.name);
-        assert!(icon.view_box().is_some(), "engine {} has no usable viewBox", icon.name);
-        assert!(names.insert(icon.name), "duplicate engine mark {}", icon.name);
+        assert!(
+            icon.body.contains("<svg"),
+            "engine {} has no SVG root",
+            icon.name
+        );
+        assert!(
+            icon.view_box().is_some(),
+            "engine {} has no usable viewBox",
+            icon.name
+        );
+        assert!(
+            names.insert(icon.name),
+            "duplicate engine mark {}",
+            icon.name
+        );
     }
     assert_eq!(names.len(), 11);
     for engine in [
@@ -343,143 +433,8 @@ fn engine_marks_are_all_present_and_distinct() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Shell layout contract.
+// Theme constructors.
 // ---------------------------------------------------------------------------------------------
-
-#[test]
-fn shell_lays_out_the_preview_chrome() {
-    let runtime = runtime(DEFAULT_SIZE);
-    let (width, height) = DEFAULT_SIZE;
-
-    let titlebar = rect(&runtime, "titlebar");
-    assert_eq!(titlebar[1], 0., "titlebar sits at the top of the window");
-    assert!((titlebar[3] - TITLEBAR_HEIGHT).abs() < 0.5, "titlebar height {}", titlebar[3]);
-    assert!((titlebar[2] - width).abs() < 0.5, "titlebar spans the window");
-
-    let status = rect(&runtime, "status-bar");
-    assert!((status[3] - STATUS_BAR_HEIGHT).abs() < 0.5, "status bar height {}", status[3]);
-    assert!(
-        (status[1] + status[3] - height).abs() < 0.5,
-        "status bar bottom {} vs window {height}",
-        status[1] + status[3]
-    );
-
-    let sidebar = rect(&runtime, "sidebar");
-    assert!(sidebar[0].abs() < 0.5, "sidebar starts at the left edge");
-    assert!(
-        (sidebar[2] - DEFAULT_SIDEBAR_WIDTH).abs() < 2.0,
-        "sidebar width {} vs {}",
-        sidebar[2],
-        DEFAULT_SIDEBAR_WIDTH
-    );
-    assert!(sidebar[1] >= TITLEBAR_HEIGHT, "sidebar sits below the titlebar");
-    assert!(sidebar[1] + sidebar[3] <= status[1] + 0.5, "sidebar ends above the status bar");
-
-    let empty = rect(&runtime, "empty-state");
-    assert!(empty[0] >= sidebar[0] + sidebar[2] - 1.0, "empty state is right of the sidebar");
-    assert!((empty[0] + empty[2] - width).abs() < 1.0, "empty state fills the remaining width");
-    assert!(empty[3] > 0., "empty state is drawn");
-
-    let drawn = texts(&runtime);
-    for expected in ["Cellar", "Connections", "No saved connections", "Welcome to Cellar", "Disconnected", "UTF-8 · LF"] {
-        assert!(drawn.iter().any(|text| text == expected), "missing {expected:?} in {drawn:?}");
-    }
-}
-
-#[test]
-fn shell_fills_the_theme_surfaces() {
-    let shell = Shell::default();
-    let p = shell.theme.palette;
-    let runtime = runtime(DEFAULT_SIZE);
-    let fill = |key: &str| {
-        runtime
-            .elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some(key))
-            .map(|element| element.fill)
-            .unwrap_or_else(|| panic!("no element keyed {key:?}"))
-    };
-    assert_eq!(fill("shell"), p.bg);
-    assert_eq!(fill("titlebar"), p.panel);
-    assert_eq!(fill("sidebar"), p.panel);
-    assert_eq!(fill("status-bar"), p.panel);
-    assert_eq!(fill("empty-state"), p.bg);
-}
-
-#[test]
-fn shell_keeps_its_chrome_at_the_minimum_size() {
-    let runtime = runtime(MIN_SIZE);
-    let (width, height) = MIN_SIZE;
-    let titlebar = rect(&runtime, "titlebar");
-    assert!((titlebar[3] - TITLEBAR_HEIGHT).abs() < 0.5);
-    let status = rect(&runtime, "status-bar");
-    assert!((status[3] - STATUS_BAR_HEIGHT).abs() < 0.5);
-    assert!((status[1] + status[3] - height).abs() < 0.5);
-    let sidebar = rect(&runtime, "sidebar");
-    assert!(
-        sidebar[2] >= MIN_SIDEBAR_WIDTH - 1.0,
-        "sidebar {0} respects the minimum {MIN_SIDEBAR_WIDTH}",
-        sidebar[2]
-    );
-    let empty = rect(&runtime, "empty-state");
-    assert!(
-        empty[2] >= MIN_MAIN_WIDTH - 1.0,
-        "main pane {0} respects the minimum {MIN_MAIN_WIDTH}",
-        empty[2]
-    );
-    assert!((empty[0] + empty[2] - width).abs() < 1.0);
-}
-
-#[test]
-fn sidebar_width_is_clamped_to_the_pane_minimums() {
-    let shell = Shell::default();
-    let width = shell.sidebar_width(DEFAULT_SIZE.0);
-    assert!((width - DEFAULT_SIDEBAR_WIDTH).abs() < 1.0, "default width {width}");
-    let narrow = shell.sidebar_width(MIN_SIZE.0);
-    assert!(
-        (MIN_SIDEBAR_WIDTH..=DEFAULT_SIDEBAR_WIDTH).contains(&narrow),
-        "narrow width {narrow} stays inside the pane minimums"
-    );
-    // A window narrower than the panes' minimums still yields a drawable sidebar.
-    assert_eq!(shell.sidebar_width(320.0), MIN_SIDEBAR_WIDTH);
-    assert_eq!(shell.sidebar_width(0.0), MIN_SIDEBAR_WIDTH);
-}
-
-#[test]
-fn titlebar_content_clears_the_traffic_lights() {
-    // Headless: no window controls, so the shell reserves the traffic lights' width.
-    assert_eq!(titlebar_lead(0., 10.), TRAFFIC_LIGHTS.0 + 72. + 10.);
-    // A real macOS window reports the controls' width; content starts after them.
-    assert_eq!(titlebar_lead(74., 10.), 84.);
-    assert!(titlebar_lead(0., 10.) > TRAFFIC_LIGHTS.0);
-    assert_eq!(TRAFFIC_LIGHTS, (12., 9.));
-    assert_eq!(TITLEBAR_HEIGHT, 34.);
-    assert_eq!(STATUS_BAR_HEIGHT, 22.);
-}
-
-#[test]
-fn shell_rebuilds_across_frames_without_losing_chrome() {
-    let mut runtime = runtime(DEFAULT_SIZE);
-    for _ in 0..3 {
-        runtime.frame(1.0 / 60.0);
-        assert!(runtime.find("titlebar").is_some());
-        assert!(runtime.find("status-bar").is_some());
-        assert!(runtime.find("sidebar").is_some());
-    }
-}
-
-#[test]
-fn shell_exposes_an_accessibility_tree() {
-    let runtime = runtime(DEFAULT_SIZE);
-    let tree = runtime.accessibility_json();
-    assert!(!tree.is_null(), "accessibility tree is empty");
-    let text = tree.to_string();
-    for expected in ["titlebar", "sidebar", "status-bar", "Cellar", "Welcome to Cellar"] {
-        assert!(text.contains(expected), "accessibility tree is missing {expected:?}");
-    }
-    // Decorative marks stay out of the tree.
-    assert!(!text.contains("cellar-mark"));
-}
 
 #[test]
 fn theme_constructors_cover_both_appearances() {
@@ -489,5 +444,10 @@ fn theme_constructors_cover_both_appearances() {
     assert!(dark.palette.fg.luminance() > light.palette.fg.luminance());
     assert!(dark.palette.bg.luminance() < light.palette.bg.luminance());
     // The kit palette is a complete override: no neutral default leaks through.
-    assert_eq!(cellar_kit(true, DEFAULT_ACCENT, 13., true, MONO_FAMILY).1.bg, dark.palette.bg);
+    assert_eq!(
+        cellar_kit(true, DEFAULT_ACCENT, 13., true, MONO_FAMILY)
+            .1
+            .bg,
+        dark.palette.bg
+    );
 }

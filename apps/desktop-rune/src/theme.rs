@@ -54,7 +54,13 @@ pub struct CellarPalette {
 }
 
 impl CellarTheme {
-    pub fn new(dark: bool, accent_hex: &str, font_size_px: f32, compact: bool, mono_family: &str) -> Self {
+    pub fn new(
+        dark: bool,
+        accent_hex: &str,
+        font_size_px: f32,
+        compact: bool,
+        mono_family: &str,
+    ) -> Self {
         let (kit, palette) = cellar_kit(dark, accent_hex, font_size_px, compact, mono_family);
         Self { kit, palette, dark }
     }
@@ -69,7 +75,13 @@ impl CellarTheme {
 
     /// System appearance, as reported by `Cx::system_dark()` on view construction.
     pub fn for_system(system_dark: bool) -> Self {
-        Self::new(system_dark, DEFAULT_ACCENT, DEFAULT_FONT_SIZE, true, MONO_FAMILY)
+        Self::new(
+            system_dark,
+            DEFAULT_ACCENT,
+            DEFAULT_FONT_SIZE,
+            true,
+            MONO_FAMILY,
+        )
     }
 }
 
@@ -87,7 +99,12 @@ impl CellarPalette {
 
 fn rgb(hex: u32) -> Color {
     let channel = |shift: u32| srgb_decode(((hex >> shift) & 255) as f32 / 255.);
-    Color { r: channel(16), g: channel(8), b: channel(0), a: 1. }
+    Color {
+        r: channel(16),
+        g: channel(8),
+        b: channel(0),
+        a: 1.,
+    }
 }
 
 pub fn visible_accent(mut value: u32, dark: bool) -> Color {
@@ -108,14 +125,29 @@ pub fn visible_accent(mut value: u32, dark: bool) -> Color {
 }
 
 pub fn opaque_over(base: Color, tint: Color) -> Color {
-    let mix = |base, top| srgb_decode(srgb_encode(top) * tint.a + srgb_encode(base) * (1. - tint.a));
-    Color { r: mix(base.r, tint.r), g: mix(base.g, tint.g), b: mix(base.b, tint.b), a: 1. }
+    let mix =
+        |base, top| srgb_decode(srgb_encode(top) * tint.a + srgb_encode(base) * (1. - tint.a));
+    Color {
+        r: mix(base.r, tint.r),
+        g: mix(base.g, tint.g),
+        b: mix(base.b, tint.b),
+        a: 1.,
+    }
 }
 
-pub fn cellar_kit(dark: bool, accent_hex: &str, font_size_px: f32, compact: bool, mono_family: &str) -> (Kit, CellarPalette) {
+pub fn cellar_kit(
+    dark: bool,
+    accent_hex: &str,
+    font_size_px: f32,
+    compact: bool,
+    mono_family: &str,
+) -> (Kit, CellarPalette) {
     let hex = accent_hex.strip_prefix('#').unwrap_or(accent_hex);
     let accent = visible_accent(
-        (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten().unwrap_or(0xa78bfa),
+        (hex.len() == 6)
+            .then(|| u32::from_str_radix(hex, 16).ok())
+            .flatten()
+            .unwrap_or(0xa78bfa),
         dark,
     );
     let ui_scale = (font_size_px / 13.).clamp(MIN_FONT_SIZE / 13., MAX_FONT_SIZE / 13.);
@@ -176,9 +208,18 @@ pub fn cellar_kit(dark: bool, accent_hex: &str, font_size_px: f32, compact: bool
     rune::text::choose_families(SANS_FAMILY, mono_family);
     k.ty.mono = TextStyle::new(13., 400.).mono().lh(18.);
     for style in [
-        &mut k.ty.ui, &mut k.ty.ui_medium, &mut k.ty.ui_compact, &mut k.ty.small,
-        &mut k.ty.small_medium, &mut k.ty.body, &mut k.ty.body_medium, &mut k.ty.text_small,
-        &mut k.ty.text_small_medium, &mut k.ty.text_xsmall, &mut k.ty.text_xsmall_medium, &mut k.ty.mono,
+        &mut k.ty.ui,
+        &mut k.ty.ui_medium,
+        &mut k.ty.ui_compact,
+        &mut k.ty.small,
+        &mut k.ty.small_medium,
+        &mut k.ty.body,
+        &mut k.ty.body_medium,
+        &mut k.ty.text_small,
+        &mut k.ty.text_small_medium,
+        &mut k.ty.text_xsmall,
+        &mut k.ty.text_xsmall_medium,
+        &mut k.ty.mono,
     ] {
         style.size *= ui_scale;
         style.line_height *= ui_scale;
@@ -186,36 +227,93 @@ pub fn cellar_kit(dark: bool, accent_hex: &str, font_size_px: f32, compact: bool
     }
     k.radius.sm = p.px(3.);
     k.radius.md = p.px(4.);
-    k.metrics.popup_row = Some(PopupRowMetrics { height: p.row_height, radius: k.radius.sm });
-    k.metrics.text_area = Some(TextAreaMetrics { style: k.ty.mono, padding: p.px(8.) });
+    k.metrics.popup_row = Some(PopupRowMetrics {
+        height: p.row_height,
+        radius: k.radius.sm,
+    });
+    k.metrics.text_area = Some(TextAreaMetrics {
+        style: k.ty.mono,
+        padding: p.px(8.),
+    });
     (k, p)
 }
 
 fn kit_palette(p: &CellarPalette, dark: bool) -> Palette {
-    let state = |fg, bg| StateColors { fg, bg, border: fg, icon: fg };
+    let state = |fg, bg| StateColors {
+        fg,
+        bg,
+        border: fg,
+        icon: fg,
+    };
     let pressed = p.fg.alpha(if dark { 0.14 } else { 0.10 });
     Palette {
-        page: p.bg, bg_deep: p.inset, bg_base: p.panel,
-        layer_01: p.panel, layer_02: p.panel_muted, layer_03: p.panel_raised, layer_04: p.panel_raised,
-        bg_inverse: p.fg, bg_contrast: p.fg, bg_button_neutral: p.panel,
-        bg_icon_button_contrast: p.accent, bg_accent: p.accent,
-        submit_highlight: Color::TRANSPARENT, submit_hover: p.accent_fg.alpha(0.10),
-        submit_fg: p.accent_fg, submit_icon: p.accent_fg,
-        text_base: p.fg, text_muted: p.fg_secondary, text_faint: p.fg_muted,
-        text_inverse: p.bg, text_contrast: p.bg, text_accent: p.accent,
-        icon_base: p.fg, icon_muted: p.fg_secondary, icon_faint: p.fg_muted,
-        icon_inverse: p.bg, icon_contrast: p.accent_fg, icon_accent: p.accent,
-        border_muted: p.border_divider, border_base: p.border, border_strong: p.border_strong, border_focus: p.accent,
-        hover: p.menu_hover, pressed, contrast_hover: p.menu_hover, contrast_pressed: pressed, scrim: p.overlay,
-        depth_top: p.border_divider, depth_bottom: p.border_separator, white: Color::WHITE, black: Color::BLACK,
-        knob: p.fg, knob_on: p.accent_fg,
-        success: state(p.insert, p.insert_soft), warning: state(p.warn, p.warn_soft),
-        danger: state(p.prod, p.delete_soft), info: state(p.accent, p.accent_soft),
-        surface_base: p.panel, surface_weak: p.panel_muted, surface_hover: p.panel_raised,
-        surface_raised: p.panel_raised, surface_raised_base: p.panel, surface_raised_hover: p.panel_raised,
-        surface_float: p.panel_raised, surface_disabled: p.panel_muted,
-        border_weak: p.border_divider, border_hover: p.border_strong, border_active: p.accent, border_disabled: p.border,
-        text_strong: p.fg, text_weak: p.fg_tertiary, text_invert_strong: p.bg, icon_weaker: p.fg_disabled,
-        std_border: p.border, std_icon: p.fg_secondary, std_icon_invert: p.bg, std_icon_strong: p.fg, std_text: p.fg,
+        page: p.bg,
+        bg_deep: p.inset,
+        bg_base: p.panel,
+        layer_01: p.panel,
+        layer_02: p.panel_muted,
+        layer_03: p.panel_raised,
+        layer_04: p.panel_raised,
+        bg_inverse: p.fg,
+        bg_contrast: p.fg,
+        bg_button_neutral: p.panel,
+        bg_icon_button_contrast: p.accent,
+        bg_accent: p.accent,
+        submit_highlight: Color::TRANSPARENT,
+        submit_hover: p.accent_fg.alpha(0.10),
+        submit_fg: p.accent_fg,
+        submit_icon: p.accent_fg,
+        text_base: p.fg,
+        text_muted: p.fg_secondary,
+        text_faint: p.fg_muted,
+        text_inverse: p.bg,
+        text_contrast: p.bg,
+        text_accent: p.accent,
+        icon_base: p.fg,
+        icon_muted: p.fg_secondary,
+        icon_faint: p.fg_muted,
+        icon_inverse: p.bg,
+        icon_contrast: p.accent_fg,
+        icon_accent: p.accent,
+        border_muted: p.border_divider,
+        border_base: p.border,
+        border_strong: p.border_strong,
+        border_focus: p.accent,
+        hover: p.menu_hover,
+        pressed,
+        contrast_hover: p.menu_hover,
+        contrast_pressed: pressed,
+        scrim: p.overlay,
+        depth_top: p.border_divider,
+        depth_bottom: p.border_separator,
+        white: Color::WHITE,
+        black: Color::BLACK,
+        knob: p.fg,
+        knob_on: p.accent_fg,
+        success: state(p.insert, p.insert_soft),
+        warning: state(p.warn, p.warn_soft),
+        danger: state(p.prod, p.delete_soft),
+        info: state(p.accent, p.accent_soft),
+        surface_base: p.panel,
+        surface_weak: p.panel_muted,
+        surface_hover: p.panel_raised,
+        surface_raised: p.panel_raised,
+        surface_raised_base: p.panel,
+        surface_raised_hover: p.panel_raised,
+        surface_float: p.panel_raised,
+        surface_disabled: p.panel_muted,
+        border_weak: p.border_divider,
+        border_hover: p.border_strong,
+        border_active: p.accent,
+        border_disabled: p.border,
+        text_strong: p.fg,
+        text_weak: p.fg_tertiary,
+        text_invert_strong: p.bg,
+        icon_weaker: p.fg_disabled,
+        std_border: p.border,
+        std_icon: p.fg_secondary,
+        std_icon_invert: p.bg,
+        std_icon_strong: p.fg,
+        std_text: p.fg,
     }
 }

@@ -118,12 +118,16 @@ pub static MYSQL: Icon = Icon::svg("mysql", include_str!("../assets/engines/mysq
 pub static MSSQL: Icon = Icon::svg("mssql", include_str!("../assets/engines/mssql.svg"));
 pub static AZURE: Icon = Icon::svg("azure", include_str!("../assets/engines/azure.svg"));
 pub static SQLITE: Icon = Icon::svg("sqlite", include_str!("../assets/engines/sqlite.svg"));
-pub static FIRESTORE: Icon = Icon::svg("firestore", include_str!("../assets/engines/firestore.svg"));
+pub static FIRESTORE: Icon =
+    Icon::svg("firestore", include_str!("../assets/engines/firestore.svg"));
 pub static CONVEX: Icon = Icon::svg("convex", include_str!("../assets/engines/convex.svg"));
 pub static COSMOS: Icon = Icon::svg("cosmos", include_str!("../assets/engines/cosmos.svg"));
 pub static SUPABASE: Icon = Icon::svg("supabase", include_str!("../assets/engines/supabase.svg"));
 pub static NEON: Icon = Icon::svg("neon", include_str!("../assets/engines/neon.svg"));
-pub static PLANETSCALE: Icon = Icon::svg("planetscale", include_str!("../assets/engines/planetscale.svg"));
+pub static PLANETSCALE: Icon = Icon::svg(
+    "planetscale",
+    include_str!("../assets/engines/planetscale.svg"),
+);
 
 pub fn engine_icon(engine: Engine) -> &'static Icon {
     match engine {
