@@ -24,7 +24,7 @@ OpenAI is a privileged first-party provider implemented as a typed Rust service
 behind `cellar-ai`.
 
 API-key mode loads `ai:openai` from `cellar-secrets` in Rust and calls the
-OpenAI Responses API directly. The key is never returned to GPUI view state.
+OpenAI Responses API directly. The key is never returned to UI view state.
 Requests set `store: false` and do not enable provider tools.
 
 ChatGPT mode starts `codex app-server` over stdio with a Cellar-specific
@@ -36,7 +36,7 @@ ChatGPT turns use an empty Cellar-owned working directory, a read-only
 sandbox, and `approvalPolicy: never`. Cellar instructs the model not to use
 tools and interrupts any command, file, MCP, web-search, image, or collaboration
 item that still starts. Only the final assistant text and token counts reach
-GPUI view state.
+UI view state.
 
 The first OAuth slice requires a current `codex` executable in `PATH`. Bundling
 and signing a compatible sidecar is deferred until the protocol integration is
@@ -44,7 +44,7 @@ stable across macOS, Windows, and Linux.
 
 ## Consequences
 
-- OpenAI credentials never enter GPUI view state.
+- OpenAI credentials never enter UI view state.
 - Cellar still sends requests directly from the user's machine and does not
   introduce a hosted Cellar proxy.
 - API-key usage follows OpenAI Platform billing and policy; ChatGPT usage

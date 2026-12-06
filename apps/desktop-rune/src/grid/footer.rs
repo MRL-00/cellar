@@ -167,7 +167,7 @@ pub fn table_footer(app: &CellarApp, key: &str, tab_id: u64, p: &CellarPalette) 
                 },
             ))
             .child(
-                Button::new(format!("grid-review-{tab_id}"))
+                Button::new("Review & Commit")
                     .variant(ButtonVariant::Ghost)
                     .control_size(ControlSize::Small)
                     .icon(&COMMIT)

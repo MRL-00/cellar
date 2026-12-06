@@ -374,6 +374,7 @@ fn render_row(
                     .font(TextStyle::new(p.px(10.5), 400.).mono())
                     .color(if *primary { p.fg_secondary } else { p.fg_muted })
                     .truncate()
+                    .min_w(0.0)
                     .grow(1.0),
             )
             .child(
@@ -404,6 +405,7 @@ fn render_row(
                         .font(TextStyle::new(p.px(11.5), 500.))
                         .color(p.fg_secondary)
                         .truncate()
+                        .min_w(0.0)
                         .grow(1.0),
                 )
                 .child(meta(p, meta_label));
@@ -458,6 +460,7 @@ fn render_row(
                         .font(TextStyle::new(p.px(11.5), 400.))
                         .color(p.fg_secondary)
                         .truncate()
+                        .min_w(0.0)
                         .grow(1.0),
                 )
                 .child(meta(p, format!("{tables} tables · {views} views")));
@@ -493,6 +496,8 @@ fn render_row(
                     text(*label)
                         .font(TextStyle::new(p.px(11.), 400.))
                         .color(p.fg_tertiary)
+                        .truncate()
+                        .min_w(0.0)
                         .grow(1.0),
                 )
                 .child(meta(p, count.to_string()));
@@ -519,6 +524,7 @@ fn render_row(
                         .font(TextStyle::new(p.px(11.5), 400.).mono())
                         .color(if *active { p.accent } else { p.fg_secondary })
                         .truncate()
+                        .min_w(0.0)
                         .grow(1.0),
                 );
             if let Some(count) = row_count {
@@ -564,6 +570,7 @@ fn tree_row(p: &CellarPalette, indent: f32, node_row: &Row, index: usize) -> El 
         )
         .w_full()
         .h(p.px(22.))
+        .min_w(0.0)
         .pl(indent)
         .pr(p.px(6.))
         .items_center()
@@ -575,11 +582,14 @@ fn tree_row(p: &CellarPalette, indent: f32, node_row: &Row, index: usize) -> El 
         .hover_fill(p.panel_muted)
 }
 
+/// Metadata or a count on a tree row: never shrinks, so the label beside it
+/// truncates instead.
 fn meta(p: &CellarPalette, label: impl Into<String>) -> El {
     text(label.into())
         .font(TextStyle::new(p.px(10.), 500.))
         .color(p.fg_muted)
         .pr(p.px(4.))
+        .shrink_by(0.0)
 }
 
 fn pill(p: &CellarPalette, label: impl Into<String>) -> El {
@@ -589,6 +599,7 @@ fn pill(p: &CellarPalette, label: impl Into<String>) -> El {
         .center()
         .radius(p.px(3.))
         .fill(p.panel_muted)
+        .shrink_by(0.0)
         .child(
             text(label.into())
                 .font(TextStyle::new(p.px(9.5), 400.))
@@ -683,6 +694,7 @@ fn twisty(app: &CellarApp, expanded: bool, has_children: bool) -> El {
     let p = &app.theme.palette;
     row()
         .size(p.px(12.), p.px(12.))
+        .shrink_by(0.0)
         .center()
         .children(has_children.then(|| {
             icon(

@@ -142,7 +142,7 @@ pub(crate) fn light_palette() -> CellarPalette {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Theme tokens: every Cellar value from `apps/desktop-gpui/src/theme.rs`.
+// Theme tokens: every Cellar value from `apps/desktop-rune/src/theme.rs`.
 // ---------------------------------------------------------------------------------------------
 
 #[test]

@@ -4,7 +4,7 @@ An open-source desktop database client for people who spend a lot of time in SQL
 
 ![Cellar main window](apps/site/public/assets/cellar-main.png)
 
-Cellar keeps schema browsing, queries, results, and pending data changes in one native workspace. It is keyboard-first, MIT licensed, local by default, and built in Rust with [GPUI](https://www.gpui.rs/).
+Cellar keeps schema browsing, queries, results, and pending data changes in one native workspace. It is keyboard-first, MIT licensed, local by default, and built in Rust on the [Rune](https://github.com/anomalyco/rune) UI stack.
 
 It is also early-access software. The useful database workflow is here, but there are still rough edges and unfinished parts.
 
@@ -63,7 +63,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` runs the native GPUI desktop client. The website is a separate app and can be started with `pnpm --filter @cellar/site dev`.
+`pnpm dev` runs the native Rune desktop client (`cellar-desktop-rune`). The website is a separate app and can be started with `pnpm --filter @cellar/site dev`.
 
 Useful checks:
 
@@ -79,13 +79,13 @@ pnpm test
 ## How it is put together
 
 ```text
-GPUI entities and models
+Rune views and app state (cellar-app-core)
   -> cellar-runtime services
   -> cellar-core driver traits
   -> concrete database drivers
 ```
 
-The production desktop app lives in `apps/desktop-gpui`. Shared Rust services and database drivers live under `crates`, while `apps/site` contains the React/Vite marketing site. There is no browser runtime or second IPC layer in the desktop app.
+The production desktop app lives in `apps/desktop-rune`, with its shared UI state and models in `crates/cellar-app-core`. Shared Rust services and database drivers live under `crates`, while `apps/site` contains the React/Vite marketing site. There is no browser runtime or second IPC layer in the desktop app.
 
 Read [SPEC.md](SPEC.md) for the product and architecture decisions, and [the architecture overview](docs/architecture/overview.md) for the shorter version.
 

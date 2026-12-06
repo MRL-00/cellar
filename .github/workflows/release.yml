@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 jobs:
-  build-gpui:
+  build-rune:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.platform }}
     strategy:
@@ -68,8 +68,9 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.99.1"
           targets: ${{ matrix.rust-targets }}
 
       - name: Cache Rust
@@ -131,7 +132,7 @@ jobs:
           sed -i '' -E "0,/^version = \"[^\"]+\"/s//version = \"$version\"/" Cargo.toml
           echo "Cellar version set to $version"
 
-      - name: Build, sign, and notarize GPUI app
+      - name: Build, sign, and notarize Rune app
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -151,16 +152,16 @@ jobs:
               --title "Cellar $RELEASE_VERSION" \
               --notes "See the assets below to download Cellar for your platform."
 
-          cargo build --release --target "${{ matrix.rust-targets }}" -p cellar-desktop-gpui
+          cargo build --release --target "${{ matrix.rust-targets }}" -p cellar-desktop-rune
 
           release_dir="target/${{ matrix.rust-targets }}/release"
           bundle_dir="$release_dir/bundle"
           app_dir="$bundle_dir/macos/Cellar.app"
           contents="$app_dir/Contents"
           mkdir -p "$contents/MacOS" "$contents/Resources" "$bundle_dir/dmg"
-          cp "$release_dir/cellar-desktop-gpui" "$contents/MacOS/Cellar"
-          cp apps/desktop-gpui/macos/Info.plist "$contents/Info.plist"
-          cp apps/desktop-gpui/assets/icon.icns "$contents/Resources/icon.icns"
+          cp "$release_dir/cellar-desktop-rune" "$contents/MacOS/Cellar"
+          cp apps/desktop-rune/macos/Info.plist "$contents/Info.plist"
+          cp apps/desktop-rune/assets/icon.icns "$contents/Resources/icon.icns"
           plutil -replace CFBundleShortVersionString -string "$RELEASE_VERSION" "$contents/Info.plist"
           plutil -replace CFBundleVersion -string "$RELEASE_VERSION" "$contents/Info.plist"
 
@@ -216,7 +217,7 @@ jobs:
           cp "$dmg_path" "/tmp/$STABLE_ASSET_NAME"
           gh release upload "$RELEASE_TAG" "/tmp/$STABLE_ASSET_NAME" --clobber
 
-          # Sign the GPUI updater bundle using the existing minisign-compatible
+          # Sign the Rune updater bundle using the existing minisign-compatible
           # key and signature format so installed clients can verify it.
           bundle_root="$(dirname "$(dirname "$dmg_path")")"
           macos_dir="$bundle_root/macos"
@@ -252,7 +253,7 @@ jobs:
 
   publish-release:
     name: Publish release
-    needs: build-gpui
+    needs: build-rune
     runs-on: [self-hosted, Linux, X64, ubuntu-vm]
     steps:
       - name: Checkout

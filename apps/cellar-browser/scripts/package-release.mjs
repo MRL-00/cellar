@@ -22,7 +22,7 @@ try{
   }
   await cp(join(repo,'LICENSE'),join(staging,'LICENSE'));
   const notices=[];
-  for(const font of ['inter','jetbrains-mono'])notices.push(await readFile(join(repo,'apps/desktop-gpui/assets/fonts/licenses',font+'-OFL.txt'),'utf8'));
+  for(const font of ['inter','jetbrains-mono'])notices.push(await readFile(join(repo,'apps/desktop-rune/assets/fonts/licenses',font+'-OFL.txt'),'utf8'));
   // Preserve license text for every npm dependency included by the bundler.
   const {stdout}=await execute(process.execPath,['--input-type=module','-e',"import {build} from 'esbuild';const r=await build({entryPoints:['server/mcp.ts','ui/main.tsx'],bundle:true,platform:'node',format:'esm',write:false,metafile:true,external:['cellar-native-icons'],outdir:'unused'});console.log(JSON.stringify(Object.keys(r.metafile.inputs)));"],{cwd:app,maxBuffer:8*1024*1024});
   const packages=new Set(JSON.parse(stdout).filter(path=>path.startsWith('node_modules/')).map(path=>path.split('/').slice(1,path.split('/')[1].startsWith('@')?3:2).join('/')));

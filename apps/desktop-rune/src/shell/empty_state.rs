@@ -36,17 +36,21 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
                 .border(1.0, p.border)
                 .fill(p.panel)
                 .child(icon(&CELLAR_MARK, p.px(44.)).color(p.accent).a11y_hidden())
-                .child(card),
-        )
-        .child(
-            text(if connections == 0 {
-                "Connect to Postgres, inspect schemas, run SQL, and browse table data."
-            } else {
-                "Pick a connection in the sidebar, then double-click a table."
-            })
-            .font(k.ty.small)
-            .color(p.fg_muted)
-            .align(rune::Align::Center),
+                .child(card)
+                // The footer hint is the card's last line, inside the border and
+                // its bottom padding: below the card it would sit on the border.
+                .child(
+                    text(if connections == 0 {
+                        "Connect to Postgres, inspect schemas, run SQL, and browse table data."
+                    } else {
+                        "Pick a connection in the sidebar, then double-click a table."
+                    })
+                    .w(p.px(400.))
+                    .wrap()
+                    .font(k.ty.small)
+                    .color(p.fg_muted)
+                    .align(rune::Align::Center),
+                ),
         )
 }
 

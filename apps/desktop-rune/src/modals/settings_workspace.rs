@@ -85,11 +85,13 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
     }
 
     // A custom accent: the swatches cover the presets, the field covers the rest.
-    // Only a complete `#rrggbb` is applied, so half-typed text never repaints.
+    // Only a complete `#rrggbb` is applied, so half-typed text never repaints. The
+    // bordered field sits left of Apply; a grown field inside a fixed-width row
+    // would collapse to its border, so the row carries the width.
     let mut custom_row = row().w_full().items_center().gap(p.px(8.));
     if let Some(settings) = app.modals.settings.as_ref() {
         custom_row = custom_row.child(
-            ui::field_box(
+            row().w(p.px(96.)).shrink_by(0.0).child(ui::field_box(
                 ui::input(&settings.custom_accent_hex, "#a78bfa", true, p)
                     .on_edit(|app: &mut CellarApp| {
                         &mut app
@@ -103,9 +105,7 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
                     .key("settings-accent-hex")
                     .grow(1.0),
                 p,
-            )
-            .w(p.px(96.))
-            .grow(0.0),
+            )),
         );
     }
     custom_row = custom_row
@@ -117,6 +117,7 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
                 true,
                 p,
             )
+            .shrink_by(0.0)
             .on_press(|app: &mut CellarApp| {
                 let raw = app
                     .modals

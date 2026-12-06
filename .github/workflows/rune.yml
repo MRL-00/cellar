@@ -1,4 +1,4 @@
-name: GPUI desktop
+name: Rune desktop
 
 on:
   pull_request:
@@ -7,6 +7,12 @@ on:
 
 permissions:
   contents: read
+
+# Rune needs no Apple MetalToolchain on macOS: it drives Metal through wgpu.
+# The pinned toolchain in rust-toolchain.toml is the release toolchain, and
+# dtolnay/rust-toolchain reads it when no version is given.
+env:
+  RUST_TOOLCHAIN: "1.99.1"
 
 jobs:
   release-build:
@@ -43,14 +49,25 @@ jobs:
             libzstd-dev
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy, rustfmt
 
       - name: Cache Rust
         uses: swatinem/rust-cache@v2
 
-      - name: Build optimized GPUI desktop
-        run: cargo build --locked --release -p cellar-desktop-gpui
+      - name: Build optimized Rune desktop
+        run: cargo build --locked --release -p cellar-desktop-rune
 
-      - name: Run native model tests
-        run: cargo test --locked -p cellar-desktop-gpui
+      - name: Run native model and desktop tests
+        run: cargo test --locked -p cellar-app-core -p cellar-desktop-rune
 
+      - name: Check the whole workspace
+        run: cargo check --locked --workspace
+
+      - name: Format and lint the desktop crates
+        if: runner.os != 'Windows'
+        run: |
+          cargo fmt -p cellar-app-core -p cellar-desktop-rune --check
+          cargo clippy --locked -p cellar-app-core -p cellar-desktop-rune --all-targets

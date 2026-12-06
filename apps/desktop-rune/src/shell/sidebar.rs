@@ -387,6 +387,7 @@ fn folder_group(
                 .font(TextStyle::new(p.px(11.5), 500.))
                 .color(p.fg)
                 .truncate()
+                .min_w(0.0)
                 .grow(1.0),
         );
     }
@@ -425,10 +426,15 @@ fn folder_group(
 
     let drop_child_index = if expanded { 0 } else { count };
 
-    let mut group = col().w_full().child(drop_target(
+    let mut group = col().w_full().min_w(0.0).child(drop_target(
         SidebarDropTarget::Folder(id.to_owned(), drop_child_index),
         header,
     ));
+
+    // Folder children are indented by their own left margin, so the column that
+    // holds them reserves that margin: `w_full` rows then end at the sidebar's
+    // edge instead of 13 pt past it, which clipped their counts and badges.
+    let mut children = col().w_full().min_w(0.0).pr(p.px(13.));
 
     if expanded {
         if count == 0 {
@@ -452,11 +458,12 @@ fn folder_group(
         }
         for (child_index, config) in visible {
             let border = accent.map_or(p.border, |accent| Color { a: 0.45, ..accent });
-            group = group.child(drop_target(
+            children = children.child(drop_target(
                 SidebarDropTarget::Folder(id.to_owned(), *child_index),
                 col()
                     .key(format!("drag-folder-{id}-{}", config.id))
                     .w_full()
+                    .min_w(0.0)
                     .ml(p.px(13.))
                     .border_sides([1.0, 0.0, 0.0, 0.0], border)
                     .child(connection_row(app, config, p))
@@ -466,6 +473,9 @@ fn folder_group(
                             .then(|| schema_tree::render(app, config, p)),
                     ),
             ));
+        }
+        if count > 0 {
+            group = group.child(children);
         }
     }
     group
@@ -564,7 +574,14 @@ fn connection_row(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette)
             .a11y_hidden(),
         )
         .child(icon(engine, p.px(12.)).a11y_hidden())
-        .child(text(name).font(k.ty.small).color(p.fg).grow(1.0).truncate());
+        .child(
+            text(name)
+                .font(k.ty.small)
+                .color(p.fg)
+                .truncate()
+                .min_w(0.0)
+                .grow(1.0),
+        );
 
     if production {
         element = element.child(widgets::prod_badge(p));

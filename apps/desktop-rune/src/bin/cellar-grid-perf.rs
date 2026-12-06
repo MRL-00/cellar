@@ -3,7 +3,7 @@
 //! after 30 warmup frames.
 //!
 //! Prints `grid_rows=… grid_columns=… mean_fps=… p95_frame_ms=… PERF_RESULT=PASS|FAIL`
-//! so CI can gate on the same line the GPUI client printed.
+//! so CI can gate on a single line.
 //!
 //! Gate a release build (`cargo build --release --bin cellar-grid-perf`, as
 //! `pnpm perf:native:grid` does): an unoptimised build lays out the visible band

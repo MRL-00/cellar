@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/cellar-extension-service",
-    "apps/desktop-gpui",
     "apps/desktop-rune",
     "crates/cellar-ai",
     "crates/cellar-app-core",

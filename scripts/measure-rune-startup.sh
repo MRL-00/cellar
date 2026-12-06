@@ -2,18 +2,18 @@
 set -eu
 
 if [ "$(uname -s)" != "Darwin" ]; then
-  echo "measure-gpui-startup currently supports macOS only" >&2
+  echo "measure-rune-startup currently supports macOS only" >&2
   exit 2
 fi
 
-binary_path=${1:-target/release/cellar-desktop-gpui}
+binary_path=${1:-target/release/cellar-desktop-rune}
 if [ ! -x "$binary_path" ]; then
   echo "missing release binary: $binary_path" >&2
   exit 2
 fi
 
 start_time=$(perl -MTime::HiRes=time -e 'print time')
-"$binary_path" >/tmp/cellar-gpui-startup.log 2>&1 &
+"$binary_path" >/tmp/cellar-rune-startup.log 2>&1 &
 app_pid=$!
 cleanup() {
   if kill -0 "$app_pid" 2>/dev/null; then
@@ -24,10 +24,10 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 attempt=0
-while ! osascript -e 'tell application "System Events" to exists window 1 of process "cellar-desktop-gpui"' 2>/dev/null | rg -q true; do
+while ! osascript -e 'tell application "System Events" to exists window 1 of process "cellar-desktop-rune"' 2>/dev/null | rg -q true; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 500 ]; then
-    echo "GPUI window did not appear within 10 seconds" >&2
+    echo "Rune window did not appear within 10 seconds" >&2
     exit 1
   fi
   sleep 0.02

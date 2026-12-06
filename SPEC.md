@@ -66,13 +66,13 @@ Cellar is **not** aimed at non-technical business users. The UI assumes you unde
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Desktop shell and UI | GPUI 0.2.2 (exact pin) | GPU-rendered native Rust UI with direct access to shared typed services |
+| Desktop shell and UI | Rune (pinned git revision) | GPU-rendered native Rust UI with direct access to shared typed services |
 | Build | Cargo | One production language and build graph for the desktop client |
-| State | GPUI entities plus plain Rust models | UI invalidation stays local and domain state remains testable without a window |
-| Styling | GPUI styles plus shared Rust theme tokens | Dense token-driven UI without a browser layout engine |
-| Component primitives | Owned GPUI components | Cellar controls focus, accessibility, and rendering cost |
-| Data grid | Custom GPUI grid with two-axis virtualization | The grid is the product — visible cells must stay bounded |
-| SQL editor | Native GPUI editor backed by `cellar-sql` | Native focus/input with shared dialect parsing and formatting |
+| State | Rune app state plus `cellar-app-core` models | UI invalidation stays local and domain state remains testable without a window |
+| Styling | Rune elements plus shared Rust theme tokens | Dense token-driven UI without a browser layout engine |
+| Component primitives | `rune-kit` controls plus owned Cellar widgets | Cellar controls focus, accessibility, and rendering cost |
+| Data grid | Custom Rune grid with two-axis virtualization | The grid is the product — visible cells must stay bounded |
+| SQL editor | Rune text editor backed by `cellar-sql` | Native focus/input with shared dialect parsing and formatting |
 | Backend | Rust (stable toolchain) | Performance, safety, best-in-class DB libraries |
 | Async runtime | Tokio | Standard |
 | DB drivers | `sqlx` (Postgres, MySQL, SQLite), `tiberius` (SQL Server) | Mature, async, dialect-aware |
@@ -84,7 +84,7 @@ Cellar is **not** aimed at non-technical business users. The UI assumes you unde
 | Testing (website) | Vitest | Protects the remaining web surface |
 | Linting | `cargo clippy`, `rustfmt`, and TypeScript checks for the website | Standard |
 | CI | GitHub Actions | Free for OSS |
-| Release | Signed Cargo-built GPUI bundles for macOS, Windows, and Linux | Preserve existing platform support |
+| Release | Signed Cargo-built Rune bundles for macOS, Windows, and Linux | Preserve existing platform support |
 
 ---
 
@@ -94,7 +94,7 @@ Cellar is **not** aimed at non-technical business users. The UI assumes you unde
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                       GPUI Window                            │
+│                       Rune window                            │
 │  ┌───────────────────────────────────────────────────────┐  │
 │  │                    Native Rust UI                       │  │
 │  │                                                        │  │
@@ -133,9 +133,10 @@ workspace owns the marketing/download site and repository tooling.
 
 ```
 cellar/
-├── apps/desktop-gpui/           # Production GPUI desktop client
+├── apps/desktop-rune/           # Production Rune desktop client
 ├── apps/site/                   # Marketing and download site
 ├── crates/                      # Rust workspace
+│   ├── cellar-app-core/         # UI-independent app state, models, and domain rules
 │   ├── cellar-runtime/          # Shared application and connection services
 │   ├── cellar-core/             # Traits, errors, shared types
 │   ├── cellar-drivers/          # Per-engine drivers
@@ -192,7 +193,7 @@ An out-of-process plugin host is planned but not yet implemented. See §9.
 
 ### 5.4 UI/runtime boundary
 
-GPUI calls typed `cellar-runtime` services directly. UI tasks may own lightweight
+Rune views call typed `cellar-runtime` services directly. UI tasks may own lightweight
 handles and identifiers, but database connections, credentials, and transaction
 state remain in the runtime.
 
@@ -205,7 +206,8 @@ boundary.
 
 ### 5.5 State management
 
-UI state is split across GPUI entities per feature:
+UI state is split across Rune app state in `apps/desktop-rune/src/state/`, backed by
+reusable models in `crates/cellar-app-core/`, per feature:
 
 - connections — connection list, status, active connection
 - tabs — open editors and grids, focus, split state
@@ -213,7 +215,7 @@ UI state is split across GPUI entities per feature:
 - AI — conversation state, context chips, provider config
 - settings — preferences, themes, keymap
 
-Domain models remain plain Rust structs where GPUI observation is unnecessary.
+Domain models remain plain Rust structs wherever UI observation is unnecessary.
 There is no second copy of backend connection or credential state in the UI.
 
 ---
@@ -482,7 +484,7 @@ A command palette (`⌘K`) provides search-driven access to every action.
 - AI requests never include database credentials. Provider credentials stay in the OS keychain and outside the renderer where the provider supports a backend transport.
 - AI requests are inspectable before sending.
 - No telemetry without explicit opt-in.
-- GPUI exposes no arbitrary shell or file capability to feature code.
+- Rune exposes no arbitrary shell or file capability to feature code.
 
 ### Cross-platform
 
@@ -528,7 +530,7 @@ The mockup in `docs/design/cellar-main.png` (and on claude.ai/design) is the can
 
 ### 8.2 Design tokens
 
-Defined in `apps/desktop-gpui/src/theme.rs`. Dark theme is default. Light theme available.
+Defined in `apps/desktop-rune/src/theme.rs`. Dark theme is default. Light theme available.
 
 Core principles:
 
@@ -540,7 +542,7 @@ Core principles:
 ### 8.3 Accessibility
 
 - All interactive elements reachable by keyboard.
-- Icon-only controls expose accessible names through GPUI's platform accessibility APIs.
+- Icon-only controls expose accessible names through Rune's platform accessibility layer (AccessKit).
 - Color is never the only signal: pending states use both color and an icon/dot.
 - Configurable font size, line height.
 - High-contrast theme variant.
@@ -565,7 +567,7 @@ Driver authoring guide: `docs/drivers/writing-a-driver.md`.
 
 #### AI providers
 
-First-party AI provider transports live behind typed Rust services in `cellar-ai`. Provider credentials stay in the OS keychain and never enter query context or GPUI view state. A future plugin contract may expose additional providers out of process.
+First-party AI provider transports live behind typed Rust services in `cellar-ai`. Provider credentials stay in the OS keychain and never enter query context or Rune view state. A future plugin contract may expose additional providers out of process.
 
 #### Exporters
 
@@ -593,8 +595,8 @@ The future plugin SDK will provide:
 
 ### Build
 
-- `pnpm dev` — runs the GPUI desktop client
-- `pnpm build:native` — builds the optimized GPUI binary
+- `pnpm dev` — runs the Rune desktop client (`cellar-desktop-rune`)
+- `pnpm build:native` — builds the optimized Rune binary
 - `cargo test --workspace` — runs native runtime, driver, and UI-model tests
 - `pnpm build`, `pnpm typecheck`, and `pnpm test` — validate the website and repository JS tooling
 
