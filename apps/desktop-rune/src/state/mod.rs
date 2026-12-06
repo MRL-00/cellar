@@ -42,6 +42,9 @@ use self::workspace_ui::{
 /// `cellar-app-core` paths.
 pub type BottomPanelTabChoice = BottomPanelTab;
 
+/// How many closed tabs the reopen stack keeps, oldest evicted first.
+pub const MAX_CLOSED_TABS: usize = 20;
+
 /// Everything the desktop app owns.
 pub struct CellarApp {
     // ---- domain ----
@@ -71,6 +74,9 @@ pub struct CellarApp {
     pub bottom: BottomPanelUiState,
     pub ai: AiDrawerUiState,
     pub modals: ModalState,
+    /// Tabs closed this session, most recently closed last, capped at
+    /// [`MAX_CLOSED_TABS`]. `⌘⇧T` pops the back of the stack.
+    pub closed_tabs: Vec<cellar_app_core::model::WorkspaceTab>,
 
     // ---- per-tab Rune state, keyed by `tab_key(id)` ----
     pub table_grids: HashMap<String, TableGridState>,
@@ -127,6 +133,7 @@ impl CellarApp {
             bottom: BottomPanelUiState::new(),
             ai: AiDrawerUiState::new(),
             modals: ModalState::default(),
+            closed_tabs: Vec::new(),
             table_grids: HashMap::new(),
             query_editors: HashMap::new(),
             er_views: HashMap::new(),
@@ -166,7 +173,10 @@ impl CellarApp {
             sidebar_layout,
         );
         app.history = history;
+        app.ai.config = cellar_app_core::domain::ai_config::PersistedAi::load();
         app.restore_session();
+        app.ai.allow_writes = app.ai.config.allow_writes;
+        app.spawn_ai_key_status();
         app
     }
 
@@ -182,6 +192,25 @@ impl CellarApp {
         Self::new(
             connections,
             registry,
+            runtime,
+            Preferences::default(),
+            SidebarLayout::default(),
+        )
+    }
+
+    /// A deterministic app for offscreen snapshots: nothing is read from disk and
+    /// nothing is spawned, so a `--snap` run cannot block on the keychain, a
+    /// locked history database, or a saved connection.
+    pub fn in_memory(connections: Vec<ConnectionConfig>) -> Self {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("snapshot runtime"),
+        );
+        Self::new(
+            connections,
+            Arc::new(ConnectionRegistry::in_memory()),
             runtime,
             Preferences::default(),
             SidebarLayout::default(),
@@ -348,15 +377,53 @@ impl CellarApp {
         self.compare_views.remove(&key);
     }
 
+    /// Close one tab, remembering it so `⌘⇧T` can bring it back.
+    ///
+    /// The tab's retained widget state (caret, filters, sort, grid layout) is
+    /// kept, not dropped: a reopened tab must look like it did when it closed.
+    /// State is only released when the stack evicts its oldest entry.
+    pub fn close_tab(&mut self, tab_id: u64) -> bool {
+        let Some(tab) = self
+            .model
+            .tabs()
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .cloned()
+        else {
+            return false;
+        };
+        self.model.close_tab(tab_id);
+        self.modals.menus.tab = None;
+        self.closed_tabs.push(tab);
+        while self.closed_tabs.len() > MAX_CLOSED_TABS {
+            let evicted = self.closed_tabs.remove(0);
+            self.forget_tab(evicted.id);
+        }
+        true
+    }
+
+    /// Re-open the most recently closed tab. Returns the tab id it restored.
+    pub fn reopen_closed_tab(&mut self) -> Option<u64> {
+        let tab = self.closed_tabs.pop()?;
+        let id = tab.id;
+        if self.model.restore_tab(tab) {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the Reopen Closed Tab affordance has anything to offer.
+    pub fn has_closed_tabs(&self) -> bool {
+        !self.closed_tabs.is_empty()
+    }
+
     /// Close the active tab, dropping its retained widget state.
     pub fn close_active_tab(&mut self) -> bool {
         let Some(id) = self.active_tab_id() else {
             return false;
         };
-        self.model.close_tab(id);
-        self.forget_tab(id);
-        self.modals.menus.tab = None;
-        true
+        self.close_tab(id)
     }
 
     /// The connection config behind a tab, if it still exists.

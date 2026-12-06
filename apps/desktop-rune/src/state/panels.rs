@@ -139,6 +139,8 @@ pub struct FindUsagesState {
 /// The AI drawer: transcript, composer, model pickers, and context chips.
 pub struct AiDrawerUiState {
     pub config: cellar_app_core::domain::ai_config::PersistedAi,
+    /// Whether the keychain holds a key for the selected provider.
+    pub configured: bool,
     pub messages: Vec<cellar_app_core::domain::ai_message::AiMessage>,
     pub composer: TextEdit,
     pub streaming: bool,
@@ -160,6 +162,7 @@ impl AiDrawerUiState {
     pub fn new() -> Self {
         Self {
             config: cellar_app_core::domain::ai_config::PersistedAi::default(),
+            configured: false,
             messages: Vec::new(),
             composer: TextEdit::new(""),
             streaming: false,

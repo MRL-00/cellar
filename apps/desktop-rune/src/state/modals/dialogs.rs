@@ -105,6 +105,8 @@ pub struct SchemaCompareDialogState {
     pub wrap: bool,
     pub busy: bool,
     pub error: Option<String>,
+    /// Last successful action, so a capture can confirm itself.
+    pub message: Option<String>,
 }
 
 impl SchemaCompareDialogState {
@@ -116,6 +118,7 @@ impl SchemaCompareDialogState {
             wrap: true,
             busy: false,
             error: None,
+            message: None,
         }
     }
 

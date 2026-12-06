@@ -261,13 +261,17 @@ impl CellarApp {
     }
 
     /// Forget retained state for tabs the model no longer has.
+    ///
+    /// Closed tabs still on the reopen stack keep their state, so `⌘⇧T` restores
+    /// the caret and filters the tab had when it closed.
     pub fn prune_tab_state(&mut self) {
-        let live: Vec<String> = self
+        let mut live: Vec<String> = self
             .model
             .tabs()
             .iter()
             .map(|tab| tab_key(tab.id))
             .collect();
+        live.extend(self.closed_tabs.iter().map(|tab| tab_key(tab.id)));
         self.table_grids.retain(|key, _| live.contains(key));
         self.query_editors.retain(|key, _| live.contains(key));
         self.er_views.retain(|key, _| live.contains(key));

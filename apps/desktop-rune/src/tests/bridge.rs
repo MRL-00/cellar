@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::runtime_bridge::{self, AppEvent};
 use crate::state::CellarApp;
+use crate::state::modals::{CompareSourceDraft, SchemaCompareDialogState};
 
 fn counting_waker() -> (rune::Waker, Arc<AtomicUsize>) {
     let hits = Arc::new(AtomicUsize::new(0));
@@ -201,4 +202,63 @@ fn events_apply_without_a_transaction_for_tests_and_handlers() {
     assert!(changed);
     assert_eq!(app.ai.error.as_deref(), Some("no key"));
     assert!(!app.ai.models_loading);
+}
+
+/// A saved local connection, so a schema-compare draft can resolve a side.
+fn local_connection() -> cellar_core::driver::ConnectionConfig {
+    cellar_core::driver::ConnectionConfig {
+        id: "conn".into(),
+        name: "Local".into(),
+        engine: cellar_core::driver::Engine::Postgres,
+        host: "localhost".into(),
+        port: 5432,
+        database: "app".into(),
+        user: "cellar".into(),
+        ssl_mode: cellar_core::driver::SslMode::Prefer,
+        ssh: None,
+        env_tag: Some(cellar_core::driver::EnvTag::Local),
+        application_name: None,
+        color: None,
+    }
+}
+
+#[test]
+fn the_compare_dialog_captures_a_live_schema_and_refuses_a_snapshot_side() {
+    let mut app = CellarApp::headless(vec![local_connection()]);
+    let mut dialog = SchemaCompareDialogState::new();
+    dialog.source = CompareSourceDraft::live();
+    dialog.source.connection_id = Some("conn".into());
+    dialog.source.database = "app".into();
+    dialog.source.schema = "public".into();
+    app.modals.schema_compare = Some(dialog);
+
+    app.spawn_save_schema_snapshot();
+    let state = app.modals.schema_compare.as_ref().expect("dialog");
+    assert!(
+        state.busy,
+        "the capture starts and the button reads Capturing…"
+    );
+    assert!(state.error.is_none());
+
+    // The snapshot side has nothing live to read.
+    let mut app = CellarApp::headless(vec![local_connection()]);
+    let mut dialog = SchemaCompareDialogState::new();
+    dialog.side = crate::state::modals::CompareSide::Target;
+    app.modals.schema_compare = Some(dialog);
+    app.spawn_save_schema_snapshot();
+    let state = app.modals.schema_compare.as_ref().expect("dialog");
+    assert!(!state.busy);
+    assert!(state.error.is_some(), "the dialog explains why nothing ran");
+}
+
+#[test]
+fn snapshot_ids_are_safe_local_file_names() {
+    use crate::runtime_bridge::{snapshot_slug, valid_snapshot_id};
+
+    assert_eq!(snapshot_slug("Prod / Main"), "prod---main");
+    assert_eq!(snapshot_slug("   "), "snapshot");
+    assert!(valid_snapshot_id("prod-main-1700000000000"));
+    assert!(!valid_snapshot_id(""));
+    assert!(!valid_snapshot_id("../prod"));
+    assert!(!valid_snapshot_id("prod/main"));
 }

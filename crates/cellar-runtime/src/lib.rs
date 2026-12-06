@@ -116,6 +116,14 @@ impl ConnectionRegistry {
         }
     }
 
+    /// A registry with no saved connections and no disk access at all.
+    ///
+    /// Headless snapshot runs use this: reading `~/.cellar/connections.json`
+    /// would make a rendered scene depend on the machine it ran on.
+    pub fn in_memory() -> Self {
+        Self::empty()
+    }
+
     pub async fn list(&self) -> Vec<ConnectionConfig> {
         let inner = self.inner.read().await;
         let mut out: Vec<_> = inner.configs.values().cloned().collect();

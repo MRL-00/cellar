@@ -147,31 +147,14 @@ pub fn visible_schemas<'a>(
 
 /// Find every catalog definition that references a table.
 pub fn find_usages(app: &mut CellarApp, connection_id: &str, target: &TableTarget) {
-    use crate::runtime_bridge::AppEvent;
-    use crate::state::workspace_ui::FindUsagesState;
-
-    app.bottom.history_generation = app.bottom.history_generation.wrapping_add(1);
-    let generation = app.bottom.history_generation;
-    app.bottom.find_usages = Some(FindUsagesState {
+    app.bottom_panel_tab = crate::state::BottomPanelTabChoice::Notices;
+    app.spawn_find_usages(crate::runtime_bridge::UsageQuery {
+        connection_id: connection_id.to_owned(),
+        database: Some(target.database.clone()),
+        schema: target.schema.clone(),
         object_name: target.table.clone(),
         column_name: None,
-        loading: true,
-        ..FindUsagesState::default()
-    });
-    app.panels.bottom_panel_open = true;
-    app.bottom_panel_tab = crate::state::BottomPanelTabChoice::Notices;
-    let registry = std::sync::Arc::clone(&app.registry);
-    let bridge = app.bridge();
-    let connection_id = connection_id.to_owned();
-    let database = target.database.clone();
-    let schema = target.schema.clone();
-    let object = target.table.clone();
-    app.runtime.spawn(async move {
-        let result = registry
-            .find_usages(&connection_id, Some(database), schema, object, None, false)
-            .await
-            .map_err(|error| error.to_string());
-        bridge.send(AppEvent::FindUsagesFinished { generation, result });
+        all_schemas: false,
     });
 }
 

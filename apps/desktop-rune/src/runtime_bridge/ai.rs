@@ -182,6 +182,8 @@ impl CellarApp {
         self.ai.error = None;
         self.ai.provider_dropdown_open = false;
         let _ = self.ai.config.save();
+        // The keychain is per provider, so the new one may already have a key.
+        self.spawn_ai_key_status();
     }
 
     pub fn select_ai_model(&mut self, model_id: impl Into<String>) {
@@ -194,6 +196,88 @@ impl CellarApp {
     pub fn persist_ai_config(&mut self) {
         self.ai.config.allow_writes = self.ai.allow_writes;
         let _ = self.ai.config.save();
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Provider keys
+    // -----------------------------------------------------------------------------------------
+
+    /// The provider id keychain entries are namespaced by (`cellar_ai::store_key`).
+    fn ai_provider_key(&self) -> String {
+        self.ai.config.provider.id().to_owned()
+    }
+
+    /// Write the Settings draft to the OS keychain, then load its models.
+    ///
+    /// The key itself never enters app state beyond the draft field: the task
+    /// owns the string, writes it through `cellar-secrets`, and drops it. A
+    /// rejected write is reported in `modals.settings.ai_message`.
+    pub fn save_ai_key(&mut self) {
+        let key = self
+            .modals
+            .settings
+            .as_ref()
+            .map(|settings| settings.ai_key.text.trim().to_owned())
+            .unwrap_or_default();
+        if key.is_empty() {
+            if let Some(settings) = self.modals.settings.as_mut() {
+                settings.ai_message = Some(Err("Enter an API key first.".into()));
+            }
+            return;
+        }
+        let provider = self.ai_provider_key();
+        self.ai.models_loading = true;
+        self.ai.error = None;
+        if let Some(settings) = self.modals.settings.as_mut() {
+            settings.ai_message = None;
+        }
+        let bridge = self.bridge();
+        // An async task that hands the blocking keychain call to the blocking
+        // pool: headless tests never drive the runtime, so they never touch the
+        // OS keychain, while the live app still keeps it off the UI thread.
+        self.runtime.spawn(async move {
+            let target = provider.clone();
+            let written = tokio::task::spawn_blocking(move || {
+                cellar_ai::store_key(&target, &key).map_err(|error| error.to_string())
+            })
+            .await;
+            let result = written.unwrap_or_else(|error| Err(error.to_string()));
+            bridge.send(AppEvent::AiKeySaved { provider, result });
+        });
+    }
+
+    /// Remove the selected provider's key from the keychain.
+    pub fn clear_ai_key(&mut self) {
+        let provider = self.ai_provider_key();
+        self.ai.configured = false;
+        self.ai.models.clear();
+        self.ai.config.model_id = None;
+        let _ = self.ai.config.save();
+        let bridge = self.bridge();
+        self.runtime.spawn(async move {
+            let target = provider.clone();
+            let removed = tokio::task::spawn_blocking(move || {
+                cellar_ai::delete_key(&target).map_err(|error| error.to_string())
+            })
+            .await;
+            let result = removed.unwrap_or_else(|error| Err(error.to_string()));
+            bridge.send(AppEvent::AiKeyDeleted { provider, result });
+        });
+    }
+
+    /// Read whether the selected provider already has a key, once per boot.
+    pub fn spawn_ai_key_status(&mut self) {
+        let provider = self.ai_provider_key();
+        let bridge = self.bridge();
+        self.runtime.spawn(async move {
+            let target = provider.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                cellar_ai::has_key(&target).map_err(|error| error.to_string())
+            })
+            .await;
+            let result = read.unwrap_or_else(|error| Err(error.to_string()));
+            bridge.send(AppEvent::AiKeyStatus { provider, result });
+        });
     }
 
     /// Forget the transcript, keeping the provider and model.

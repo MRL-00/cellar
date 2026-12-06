@@ -148,7 +148,7 @@ pub(super) fn commit_review(app: &CellarApp, p: &CellarPalette, vp: Viewport) ->
                     !committing && review.preview.is_some(),
                     p,
                 ),
-                execute,
+                execute_commit_action,
             )),
         p,
     );
@@ -360,7 +360,10 @@ fn is_keyword(word: &str) -> bool {
 }
 
 /// Executing a production commit takes one more, explicit, red confirmation.
-fn execute(app: &mut CellarApp) {
+///
+/// Every path that can start a commit goes through here — the footer button and
+/// Return both call it — so the PROD guard cannot be bypassed from the keyboard.
+pub fn execute_commit_action(app: &mut CellarApp) {
     let Some(review) = app.modals.commit_review.as_ref() else {
         return;
     };

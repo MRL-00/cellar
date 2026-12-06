@@ -119,6 +119,8 @@ pub struct SettingsState {
     pub category: SettingsCategory,
     pub search: TextEdit,
     pub font_size: TextEdit,
+    /// Draft for the custom accent swatch, always `#RRGGBB`.
+    pub custom_accent_hex: TextEdit,
     pub results: Vec<usize>,
     pub updating: bool,
     pub update_status: UpdateStatus,
@@ -134,6 +136,7 @@ impl SettingsState {
             category: SettingsCategory::Appearance,
             search: TextEdit::new(""),
             font_size: TextEdit::new(""),
+            custom_accent_hex: TextEdit::new(""),
             results: Vec::new(),
             updating: false,
             update_status: UpdateStatus::Idle,
@@ -141,6 +144,14 @@ impl SettingsState {
             ai_key: TextEdit::new(""),
             ai_key_visible: false,
             ai_message: None,
+        }
+    }
+
+    /// Mirrors the live accent into the hex field, so opening Settings or
+    /// picking a swatch never leaves a stale draft behind.
+    pub fn sync_accent(&mut self, accent: &str) {
+        if !self.custom_accent_hex.text.eq_ignore_ascii_case(accent) {
+            self.custom_accent_hex.replace_text(accent.to_owned());
         }
     }
 }

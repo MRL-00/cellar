@@ -35,6 +35,13 @@ pub fn apply_menus(mut app: App<CellarApp>) -> App<CellarApp> {
     app = app.menu_item(with_key(MenuItem::new("New Query", new_query), "cmd+t").menu("File"));
     app = app.menu_item(MenuItem::separator().menu("File"));
     app = app.menu_item(with_key(MenuItem::new("Close Tab", close_tab), "cmd+w").menu("File"));
+    app = app.menu_item(
+        with_key(
+            MenuItem::new("Reopen Closed Tab", reopen_closed_tab),
+            "cmd+shift+t",
+        )
+        .menu("File"),
+    );
     app = app.menu_item(MenuItem::separator().menu("File"));
     app = app.menu_item(
         MenuItem::new("Run Statement", run_query)
@@ -146,6 +153,10 @@ fn close_tab(app: &mut CellarApp, _: &mut Tx) {
     app.close_active_tab();
 }
 
+fn reopen_closed_tab(app: &mut CellarApp, _: &mut Tx) {
+    app.reopen_closed_tab();
+}
+
 fn run_query(app: &mut CellarApp, _: &mut Tx) {
     if let Some(id) = app.active_tab_id() {
         app.spawn_run_query(id);
@@ -237,6 +248,7 @@ fn command_key(app: &mut CellarApp, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Command('n') if !shift => new_connection(app, tx),
         Key::Command('t') if !shift => new_query(app, tx),
         Key::Command('w') if !shift => close_tab(app, tx),
+        Key::Command('t') if shift => reopen_closed_tab(app, tx),
         Key::Command('k') if !shift => command_palette(app, tx),
         Key::Command('b') if !shift => toggle_sidebar(app, tx),
         Key::Command('j') if !shift => toggle_ai_panel(app, tx),
@@ -327,6 +339,9 @@ fn confirm_key(app: &mut CellarApp, ev: &KeyEvent) -> bool {
 }
 
 /// Return in the review dialog commits, because every change is already listed.
+///
+/// This is the same entry point the footer's Execute button uses, so a Return on
+/// a PROD-tagged connection raises the confirmation dialog instead of executing.
 fn commit_key(app: &mut CellarApp, ev: &KeyEvent) -> bool {
     if app.modals.confirm.is_some() {
         return false;
@@ -338,7 +353,7 @@ fn commit_key(app: &mut CellarApp, ev: &KeyEvent) -> bool {
         return false;
     }
     if matches!(ev.key, Key::Enter) && !ev.mods.cmd && !ev.mods.shift && !ev.mods.alt {
-        app.execute_commit();
+        crate::modals::execute_commit_action(app);
         return true;
     }
     false

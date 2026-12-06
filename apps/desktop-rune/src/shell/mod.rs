@@ -98,6 +98,9 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
         middle = middle.child(main);
     }
 
+    // A split pane fills its parent (`height: 100%`), so it needs a flexible row
+    // to shrink inside: put directly in the body column it would claim the whole
+    // height and push the bottom panel and status bar off the window.
     let mut body_content = middle;
     if app.panels.ai_panel_open {
         let ratio = workspace::drawer_ratio(app, width);
@@ -115,6 +118,12 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
         )
         .build(k);
     }
+    let body_content = row()
+        .key("body-content")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body_content);
 
     let mut body = col()
         .key("shell-body")

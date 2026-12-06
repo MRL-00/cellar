@@ -60,6 +60,10 @@ pub(super) fn apply(app: &mut CellarApp, event: AppEvent) -> bool {
             find_usages_finished(app, generation, result)
         }
         AppEvent::AiModelsLoaded { models } => ai_models(app, models),
+        AppEvent::AiKeySaved { provider, result } => ai_key_saved(app, provider, result),
+        AppEvent::AiKeyDeleted { provider, result } => ai_key_deleted(app, provider, result),
+        AppEvent::AiKeyStatus { provider, result } => ai_key_status(app, provider, result),
+        AppEvent::SchemaSnapshotSaved { result } => schema_snapshot_saved(app, result),
         AppEvent::AiChunk { generation, text } => ai_chunk(app, generation, text),
         AppEvent::AiFinished {
             generation,
@@ -488,6 +492,86 @@ fn ai_models(
             app.ai.error = None;
         }
         Err(error) => app.ai.error = Some(error),
+    }
+    true
+}
+
+fn ai_key_saved(app: &mut CellarApp, provider: String, result: Result<(), String>) -> bool {
+    app.ai.models_loading = false;
+    // A result for a provider the user switched away from is stale.
+    if provider != app.ai.config.provider.id() {
+        return false;
+    }
+    match result {
+        Ok(()) => {
+            app.ai.configured = true;
+            app.ai.error = None;
+            if let Some(settings) = app.modals.settings.as_mut() {
+                settings.ai_key.replace_text(String::new());
+                settings.ai_message = Some(Ok(format!("Key saved for {provider}")));
+            }
+            app.refresh_ai_models();
+        }
+        Err(error) => {
+            app.ai.error = Some(error.clone());
+            if let Some(settings) = app.modals.settings.as_mut() {
+                settings.ai_message = Some(Err(error));
+            }
+        }
+    }
+    true
+}
+
+fn ai_key_deleted(app: &mut CellarApp, provider: String, result: Result<(), String>) -> bool {
+    if provider != app.ai.config.provider.id() {
+        return false;
+    }
+    match result {
+        Ok(()) => {
+            app.ai.configured = false;
+            if let Some(settings) = app.modals.settings.as_mut() {
+                settings.ai_message = Some(Ok(format!("Key removed for {provider}")));
+            }
+        }
+        Err(error) => {
+            if let Some(settings) = app.modals.settings.as_mut() {
+                settings.ai_message = Some(Err(error));
+            }
+        }
+    }
+    true
+}
+
+fn ai_key_status(app: &mut CellarApp, provider: String, result: Result<bool, String>) -> bool {
+    if provider != app.ai.config.provider.id() {
+        return false;
+    }
+    match result {
+        Ok(configured) if app.ai.configured != configured => {
+            app.ai.configured = configured;
+            true
+        }
+        _ => false,
+    }
+}
+
+fn schema_snapshot_saved(app: &mut CellarApp, result: Result<String, String>) -> bool {
+    if let Some(dialog) = app.modals.schema_compare.as_mut() {
+        dialog.busy = false;
+        dialog.error = None;
+    }
+    match result {
+        Ok(label) => {
+            crate::modals::invalidate_snapshots();
+            if let Some(dialog) = app.modals.schema_compare.as_mut() {
+                dialog.message = Some(format!("Saved snapshot: {label}"));
+            }
+        }
+        Err(error) => {
+            if let Some(dialog) = app.modals.schema_compare.as_mut() {
+                dialog.error = Some(error);
+            }
+        }
     }
     true
 }

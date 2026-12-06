@@ -51,6 +51,8 @@ pub(super) fn ai_settings(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit)
     }
 
     let settings = app.modals.settings.as_ref();
+    let has_draft = settings.is_some_and(|settings| !settings.ai_key.text.trim().is_empty());
+    let can_save = has_draft && !app.ai.models_loading;
     let key_field = settings.map(|settings| {
         ui::field_box(
             ui::input(
@@ -160,18 +162,63 @@ pub(super) fn ai_settings(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit)
                 ),
                 setting_row(
                     "Key storage",
-                    None,
+                    Some("written through the OS keychain, never to a config file"),
                     row()
                         .items_center()
                         .gap(p.px(8.))
-                        .child(ui::button(
-                            "settings-ai-save-key",
-                            "Save key",
-                            ButtonKind::Primary,
-                            false,
-                            p,
+                        .child(ui::press_if(
+                            can_save,
+                            ui::button(
+                                "settings-ai-save-key",
+                                if app.ai.models_loading {
+                                    "Saving…"
+                                } else {
+                                    "Save key"
+                                },
+                                ButtonKind::Primary,
+                                can_save,
+                                p,
+                            ),
+                            |app: &mut CellarApp| app.save_ai_key(),
                         ))
-                        .child(ui::hint("Keychain write lands with the AI transport", p)),
+                        .child(ui::press_if(
+                            app.ai.configured,
+                            ui::button(
+                                "settings-ai-clear-key",
+                                "Clear key",
+                                ButtonKind::Danger,
+                                app.ai.configured,
+                                p,
+                            ),
+                            |app: &mut CellarApp| app.clear_ai_key(),
+                        ))
+                        .child(ui::hint(
+                            if app.ai.configured {
+                                "a key is stored for this provider"
+                            } else {
+                                "no key stored for this provider"
+                            },
+                            p,
+                        )),
+                    p,
+                ),
+                setting_row(
+                    "Key status",
+                    None,
+                    ui::status_line(
+                        match settings.and_then(|settings| settings.ai_message.clone()) {
+                            Some(Ok(message)) => message,
+                            Some(Err(message)) => message,
+                            None => "Paste a key and save; Cellar stores it in the OS keychain."
+                                .to_owned(),
+                        },
+                        match settings.and_then(|settings| settings.ai_message.as_ref()) {
+                            Some(Err(_)) => p.prod,
+                            Some(Ok(_)) => p.insert,
+                            None => p.fg_muted,
+                        },
+                        p,
+                    ),
                     p,
                 ),
                 setting_row("Model", None, model_row, p),

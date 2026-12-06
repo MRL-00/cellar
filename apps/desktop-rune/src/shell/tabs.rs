@@ -144,19 +144,7 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
                 can_split,
                 cellar_app_core::model::SplitOrientation::Vertical,
             ))
-            .child(
-                row()
-                    .key(match pane {
-                        Some(pane) => format!("reopen-closed-tab-{pane}"),
-                        None => "reopen-closed-tab".into(),
-                    })
-                    .size(p.px(22.), p.px(22.))
-                    .center()
-                    .radius(p.px(4.))
-                    .opacity(0.45)
-                    .help("No recently closed tabs")
-                    .child(icon(&HISTORY, p.px(12.)).color(p.fg_muted).a11y_hidden()),
-            )
+            .child(reopen_button(app, pane, p))
             .child(
                 row()
                     .key(match pane {
@@ -194,6 +182,30 @@ fn pane_drop_target(pane: Option<u8>, p: &CellarPalette) -> El {
             });
     }
     target
+}
+
+/// `⌘⇧T`: pops the closed-tab stack. Dimmed with no history to reopen.
+fn reopen_button(app: &CellarApp, pane: Option<u8>, p: &CellarPalette) -> El {
+    let button = row()
+        .key(match pane {
+            Some(pane) => format!("reopen-closed-tab-{pane}"),
+            None => "reopen-closed-tab".into(),
+        })
+        .size(p.px(22.), p.px(22.))
+        .center()
+        .radius(p.px(4.))
+        .child(icon(&HISTORY, p.px(12.)).color(p.fg_muted).a11y_hidden());
+    if app.has_closed_tabs() {
+        button
+            .cursor(rune::Cursor::Pointer)
+            .hover_fill(p.panel_raised)
+            .help("Reopen closed tab (⌘⇧T)")
+            .on_press(|app: &mut CellarApp| {
+                app.reopen_closed_tab();
+            })
+    } else {
+        button.opacity(0.45).help("No recently closed tabs")
+    }
 }
 
 fn split_button(
@@ -346,9 +358,7 @@ fn tab_element(
 
 /// Close one tab and drop the widget state it retained.
 pub fn close_tab(app: &mut CellarApp, id: u64) {
-    app.model.close_tab(id);
-    app.forget_tab(id);
-    app.modals.menus.tab = None;
+    app.close_tab(id);
 }
 
 /// The tab context menu, when one is open.
@@ -407,8 +417,7 @@ pub fn render_menu(app: &CellarApp, layer: &mut Vec<El>) {
             item = item.on_select_tx(move |app: &mut CellarApp, _tx| {
                 app.modals.menus.tab = None;
                 for id in &targets {
-                    app.model.close_tab(*id);
-                    app.forget_tab(*id);
+                    app.close_tab(*id);
                 }
             });
         }

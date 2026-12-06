@@ -1,5 +1,4 @@
-//! Every overlay: dialogs, the SSH trust prompt, the updater toast, and the AI
-//! context popover.
+//! Every overlay: dialogs, the SSH trust prompt, and the AI context popover.
 //!
 //! Each dialog renders from its state in [`crate::state::modals`] and calls
 //! back into [`CellarApp`] through the same commands the menu and palette use,
@@ -16,7 +15,7 @@
 //! - `schema_compare_dialog.rs`, `schema_visibility.rs` — schema dialogs.
 //! - `setup_transfer.rs` — the `.cellar.setup` bundle.
 //! - `confirm.rs`, `save_template.rs` — confirmation and template dialogs.
-//! - `overlays.rs` — the context menu, updater toast, and AI context popover.
+//! - `overlays.rs` — the AI context popover.
 
 mod confirm;
 mod connection;
@@ -41,6 +40,8 @@ mod ssh_trust;
 mod ui;
 
 #[cfg(test)]
+mod settings_tests;
+#[cfg(test)]
 mod tests;
 
 use rune::{Cx, El};
@@ -58,10 +59,12 @@ use confirm::confirm_dialog;
 use connection::connection_editor;
 use connection_import::connection_import;
 use csv_import::csv_import;
-use overlays::{ai_context_popover, connection_menu, updater_toast};
+use overlays::ai_context_popover;
 use palette::command_palette;
 use review::commit_review;
+pub use review::execute_commit_action;
 use save_template::save_template;
+pub(crate) use schema_compare_dialog::invalidate_snapshots;
 use schema_compare_dialog::schema_compare_dialog;
 use schema_visibility::schema_visibility;
 use settings::settings;
@@ -97,20 +100,9 @@ pub fn render_overlays(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<
             layer.push(element);
         }
     }
-    // Pointer-anchored menus and the toast sit above dialogs a user has already
-    // dismissed; they are cheap and never block input.
-    if let Some(menu) = app.modals.menus.connection.as_ref() {
-        layer.push(connection_menu(
-            app,
-            menu.connection_id.clone(),
-            menu.x,
-            menu.y,
-            p,
-        ));
-    }
-    if app.modals.updater.visible() {
-        layer.push(updater_toast(app, p));
-    }
+    // Pointer-anchored menus and the toast are painted by the shell
+    // (`shell::sidebar_menu`, `shell::toast`), so this layer adds only the
+    // dialogs, the AI context popover, and the security prompt.
     if app.ai.show_context_popover {
         layer.push(ai_context_popover(app, p));
     }

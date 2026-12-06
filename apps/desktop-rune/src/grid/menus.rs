@@ -9,9 +9,7 @@ use cellar_core::query::{SortDirection, TableSortClause};
 use rune::{El, Tx};
 use rune_kit::{Kit, Menu, MenuItem, SortDir};
 
-use crate::runtime_bridge::AppEvent;
 use crate::state::CellarApp;
-use crate::state::workspace_ui::FindUsagesState;
 use crate::theme::CellarPalette;
 
 use super::extras;
@@ -409,30 +407,14 @@ fn find_usages(
     object_name: String,
     column_name: Option<String>,
 ) {
-    app.bottom.history_generation = app.bottom.history_generation.wrapping_add(1);
-    let generation = app.bottom.history_generation;
-    app.bottom.find_usages = Some(FindUsagesState {
-        object_name: object_name.clone(),
-        column_name: column_name.clone(),
-        loading: true,
-        ..FindUsagesState::default()
-    });
     app.panels.bottom_panel_open = true;
-    let registry = std::sync::Arc::clone(&app.registry);
-    let bridge = app.bridge();
-    app.runtime.spawn(async move {
-        let result = registry
-            .find_usages(
-                &connection_id,
-                database,
-                schema,
-                object_name,
-                column_name,
-                false,
-            )
-            .await
-            .map_err(|error| error.to_string());
-        bridge.send(AppEvent::FindUsagesFinished { generation, result });
+    app.spawn_find_usages(crate::runtime_bridge::UsageQuery {
+        connection_id,
+        database,
+        schema,
+        object_name,
+        column_name,
+        all_schemas: false,
     });
 }
 

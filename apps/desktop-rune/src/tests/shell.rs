@@ -245,3 +245,110 @@ fn the_bottom_panel_appears_only_when_open() {
     let drawn = texts(&runtime);
     assert!(drawn.iter().any(|text| text == "Messages"));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Closed tabs: a bounded LIFO stack the Reopen button and ⌘⇧T both drain
+// ---------------------------------------------------------------------------------------------
+
+fn app_with_tabs(count: usize) -> CellarApp {
+    let mut app = CellarApp::headless(Vec::new());
+    for index in 0..count {
+        app.model.new_query(cellar_app_core::model::QueryTarget {
+            connection_id: "conn".into(),
+            database: "app".into(),
+        });
+        app.query_editor_mut(app.model.tabs()[index].id);
+    }
+    app
+}
+
+#[test]
+fn closing_a_tab_parks_it_and_reopening_restores_it() {
+    let mut app = app_with_tabs(2);
+    let closed_id = app.model.tabs()[0].id;
+    let sql = "select 42";
+    app.query_editor_mut(closed_id)
+        .sql
+        .replace_text(sql.to_owned());
+
+    assert!(app.close_tab(closed_id));
+    assert_eq!(app.model.tabs().len(), 1);
+    assert_eq!(app.closed_tabs.len(), 1);
+    assert!(app.has_closed_tabs());
+
+    assert_eq!(app.reopen_closed_tab(), Some(closed_id));
+    assert_eq!(app.model.tabs().len(), 2);
+    assert!(!app.has_closed_tabs());
+    assert_eq!(app.active_tab_id(), Some(closed_id));
+    assert_eq!(
+        app.query_editor(closed_id)
+            .map(|editor| editor.sql.text.clone()),
+        Some(sql.to_owned()),
+        "a reopened tab keeps the editor text it had when it closed"
+    );
+}
+
+#[test]
+fn reopening_pops_the_most_recently_closed_tab() {
+    let mut app = app_with_tabs(3);
+    let ids: Vec<u64> = app.model.tabs().iter().map(|tab| tab.id).collect();
+    app.close_tab(ids[0]);
+    app.close_tab(ids[1]);
+    assert_eq!(app.reopen_closed_tab(), Some(ids[1]), "LIFO order");
+    assert_eq!(app.reopen_closed_tab(), Some(ids[0]));
+    assert_eq!(
+        app.reopen_closed_tab(),
+        None,
+        "an empty stack reopens nothing"
+    );
+}
+
+#[test]
+fn the_closed_tab_stack_is_capped_and_evicts_the_oldest() {
+    let mut app = app_with_tabs(crate::state::MAX_CLOSED_TABS + 5);
+    let ids: Vec<u64> = app.model.tabs().iter().map(|tab| tab.id).collect();
+    for id in &ids {
+        app.close_tab(*id);
+    }
+    assert_eq!(app.closed_tabs.len(), crate::state::MAX_CLOSED_TABS);
+    assert_eq!(
+        app.closed_tabs.first().map(|tab| tab.id),
+        Some(ids[5]),
+        "the five oldest closes fell off the stack"
+    );
+    assert!(
+        app.table_grids.is_empty()
+            && !app
+                .query_editors
+                .keys()
+                .any(|key| key == &ids[0].to_string()),
+        "the evicted tab's retained state is released"
+    );
+}
+
+#[test]
+fn the_reopen_button_is_dimmed_until_something_is_closed() {
+    let app = app_with_tabs(1);
+    let mut fresh = Runtime::new(app, view, DEFAULT_SIZE, Env::new(true, 1.0));
+    fresh.frame(0.0);
+    assert_eq!(
+        fresh
+            .elements()
+            .into_iter()
+            .filter(|element| element.key.as_deref() == Some("reopen-closed-tab"))
+            .count(),
+        1
+    );
+
+    // With something on the stack the control is live and reopens on press.
+    let mut app = app_with_tabs(1);
+    let id = app.model.tabs()[0].id;
+    app.close_tab(id);
+    let mut runtime = Runtime::new(app, view, DEFAULT_SIZE, Env::new(true, 1.0));
+    runtime.frame(0.0);
+    let (x, y) = runtime.find("reopen-closed-tab").expect("reopen button");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(runtime.state.active_tab_id(), Some(id));
+}

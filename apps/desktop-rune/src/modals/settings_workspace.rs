@@ -78,17 +78,62 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
         swatches = swatches.child(
             ui::swatch(format!("settings-accent-{name}"), hex, active, p).on_press(
                 move |app: &mut CellarApp| {
-                    app.preferences.accent = hex.to_owned();
-                    app.refresh_theme();
+                    app.set_accent(Some(hex.to_owned()));
                 },
             ),
         );
     }
-    swatches = swatches.child(
-        text(app.preferences.accent.clone())
-            .font(TextStyle::new(p.px(11.5), 400.).mono())
-            .color(p.fg_muted),
-    );
+
+    // A custom accent: the swatches cover the presets, the field covers the rest.
+    // Only a complete `#rrggbb` is applied, so half-typed text never repaints.
+    let mut custom_row = row().w_full().items_center().gap(p.px(8.));
+    if let Some(settings) = app.modals.settings.as_ref() {
+        custom_row = custom_row.child(
+            ui::field_box(
+                ui::input(&settings.custom_accent_hex, "#a78bfa", true, p)
+                    .on_edit(|app: &mut CellarApp| {
+                        &mut app
+                            .modals
+                            .settings
+                            .as_mut()
+                            .expect("settings open")
+                            .custom_accent_hex
+                    })
+                    .build(k)
+                    .key("settings-accent-hex")
+                    .grow(1.0),
+                p,
+            )
+            .w(p.px(96.))
+            .grow(0.0),
+        );
+    }
+    custom_row = custom_row
+        .child(
+            ui::button(
+                "settings-accent-apply",
+                "Apply",
+                ButtonKind::Secondary,
+                true,
+                p,
+            )
+            .on_press(|app: &mut CellarApp| {
+                let raw = app
+                    .modals
+                    .settings
+                    .as_ref()
+                    .map(|settings| settings.custom_accent_hex.text.clone())
+                    .unwrap_or_default();
+                app.set_accent(CellarApp::parse_accent(&raw));
+            }),
+        )
+        .child(ui::hint("#rrggbb", p));
+
+    let accent_column = col()
+        .w_full()
+        .gap(p.px(6.))
+        .child(swatches)
+        .child(custom_row);
 
     let mut size_row = row().items_center().gap(p.px(8.)).child(
         rune_kit::Slider::new("settings-font-size", app.preferences.font_size_px)
@@ -153,7 +198,7 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
                     ),
                     p,
                 ),
-                setting_row("Accent", None, swatches, p),
+                setting_row("Accent", None, accent_column, p),
                 setting_row(
                     "Density",
                     None,

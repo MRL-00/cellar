@@ -15,6 +15,8 @@ mod schema;
 mod tables;
 mod updates;
 
+pub use schema::{UsageQuery, snapshot_directory, snapshot_slug, valid_snapshot_id};
+
 use std::path::PathBuf;
 
 use cellar_app_core::model::TableLookupContext;
@@ -134,6 +136,26 @@ pub enum AppEvent {
     },
     AiModelsLoaded {
         models: Result<Vec<cellar_app_core::domain::ai_config::AiModel>, String>,
+    },
+    /// A keychain write attempted from Settings. The provider is echoed so a
+    /// result for a provider the user has since switched away from is ignored.
+    AiKeySaved {
+        provider: String,
+        result: Result<(), String>,
+    },
+    /// A keychain delete, with the same provider echo as [`AppEvent::AiKeySaved`].
+    AiKeyDeleted {
+        provider: String,
+        result: Result<(), String>,
+    },
+    /// Whether the keychain holds a key for a provider, read once at boot.
+    AiKeyStatus {
+        provider: String,
+        result: Result<bool, String>,
+    },
+    /// A schema snapshot written to `~/.cellar/snapshots/`.
+    SchemaSnapshotSaved {
+        result: Result<String, String>,
     },
     AiChunk {
         generation: u64,

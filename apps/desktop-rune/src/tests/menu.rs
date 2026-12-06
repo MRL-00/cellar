@@ -232,3 +232,101 @@ fn escape_with_nothing_open_is_not_consumed() {
     let mut app = CellarApp::headless(Vec::new());
     assert!(!press(&mut app, event(Key::Escape)));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Return in the commit review must respect the PROD guard
+// ---------------------------------------------------------------------------------------------
+
+fn sample_request() -> cellar_diff::TableChangeRequest {
+    cellar_diff::TableChangeRequest {
+        database: Some("app".into()),
+        schema: "public".into(),
+        table: "users".into(),
+        primary_key: vec!["id".into()],
+        columns: vec![
+            cellar_diff::DiffColumn {
+                name: "id".into(),
+                data_type: "int4".into(),
+                nullable: false,
+            },
+            cellar_diff::DiffColumn {
+                name: "email".into(),
+                data_type: "text".into(),
+                nullable: true,
+            },
+        ],
+        changes: vec![cellar_diff::RowChange::Update {
+            row_id: "1".into(),
+            keys: vec![cellar_diff::CellAssignment {
+                column: "id".into(),
+                value: cellar_diff::DiffValue {
+                    value: Some("1".into()),
+                },
+            }],
+            edits: vec![cellar_diff::CellAssignment {
+                column: "email".into(),
+                value: cellar_diff::DiffValue {
+                    value: Some("ada@example.com".into()),
+                },
+            }],
+        }],
+    }
+}
+
+fn review_for(connection_id: &str) -> crate::state::modals::CommitReviewState {
+    let mut review =
+        crate::state::modals::CommitReviewState::new(1, connection_id, sample_request(), false);
+    review.preview = Some(cellar_diff::TableCommitPreview {
+        sql: "BEGIN;\nUPDATE \"public\".\"users\" SET \"email\" = 'ada@example.com' WHERE \"id\" = 1;\nCOMMIT;".into(),
+        expected_rows: 1,
+        statement_count: 3,
+    });
+    review
+}
+
+fn app_with_connection(env_tag: Option<cellar_core::driver::EnvTag>) -> CellarApp {
+    CellarApp::headless(vec![cellar_core::driver::ConnectionConfig {
+        id: "conn".into(),
+        name: "Prod · Main".into(),
+        engine: cellar_core::driver::Engine::Postgres,
+        host: "db.cellar.app".into(),
+        port: 5432,
+        database: "app".into(),
+        user: "cellar".into(),
+        ssl_mode: cellar_core::driver::SslMode::Prefer,
+        ssh: None,
+        env_tag,
+        application_name: None,
+        color: None,
+    }])
+}
+
+#[test]
+fn return_commits_a_staged_review_immediately() {
+    let mut app = app_with_connection(None);
+    app.modals.commit_review = Some(review_for("conn"));
+    assert!(press(&mut app, event(Key::Enter)));
+    let review = app.modals.commit_review.as_ref().expect("review");
+    assert!(review.committing, "Return started the commit");
+    assert!(app.modals.confirm.is_none(), "no guard for a non-PROD tag");
+}
+
+#[test]
+fn return_on_a_prod_review_asks_for_confirmation_instead_of_executing() {
+    let mut app = app_with_connection(Some(cellar_core::driver::EnvTag::Prod));
+    app.modals.commit_review = Some(review_for("conn"));
+    assert!(press(&mut app, event(Key::Enter)));
+    let review = app.modals.commit_review.as_ref().expect("review");
+    assert!(
+        !review.committing,
+        "Return must not execute a PROD commit without the second confirmation"
+    );
+    let confirm = app.modals.confirm.as_ref().expect("PROD confirmation");
+    assert!(confirm.danger, "the PROD confirmation is a danger action");
+    assert!(matches!(confirm.action, ConfirmAction::ExecuteCommit));
+    assert!(
+        confirm.title.contains("production"),
+        "the confirmation names production: {}",
+        confirm.title
+    );
+}

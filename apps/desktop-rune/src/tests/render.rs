@@ -164,8 +164,10 @@ fn the_updater_toast_appears_for_an_available_update() {
         },
     );
     let runtime = render(app);
-    assert!(runtime.find("updater-toast").is_some());
-    assert!(runtime.find("updater-install").is_some());
+    // The shell owns the toast (`shell::toast`), not `modals`; exactly one exists.
+    assert!(runtime.find("update-toast").is_some());
+    assert!(runtime.find("update-toast-view").is_some());
+    assert!(runtime.find("updater-toast").is_none());
 }
 
 #[test]

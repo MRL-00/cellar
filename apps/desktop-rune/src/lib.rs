@@ -18,6 +18,7 @@ pub mod grid;
 pub mod menu;
 pub mod modals;
 pub mod runtime_bridge;
+pub mod scenes;
 pub mod shell;
 pub mod state;
 pub mod theme;
@@ -96,15 +97,63 @@ fn on_quit(app: &mut CellarApp, _tx: &mut Tx) {
     app.write_session_now();
 }
 
+/// The flags that ask Rune for an offscreen run: a render, a tree, a scripted
+/// replay, a trace, a scene listing, or help. They all mean "do not show a
+/// window", so the shell must not stage or relaunch an app bundle for them.
+pub const TOOLING_FLAGS: &[&str] = &[
+    "--snap",
+    "--tree",
+    "--script",
+    "--scene",
+    "--list-scenes",
+    "--trace",
+    "--strip",
+    "--video",
+    "--html",
+    "--help",
+    "--version",
+];
+
+/// Whether this process is an offscreen tooling run rather than a windowed one.
+///
+/// Rune's own [`rune::is_headless`] covers the render flags; this also treats a
+/// bare `--help`/`--scene` as headless, because both finish or render without a
+/// window and must not pay for a bundle relaunch first.
+pub fn headless_invocation() -> bool {
+    if rune::is_headless() {
+        return true;
+    }
+    std::env::args().skip(1).any(|arg| {
+        TOOLING_FLAGS
+            .iter()
+            .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
+    })
+}
+
+/// `AppSpec::init`.
+///
+/// A windowed launch restores the user's session. An offscreen run gets an
+/// in-memory app instead, and a scene replaces it entirely: booting would read
+/// `~/.cellar`, start a connect, and can block on the macOS keychain, which
+/// turns `cargo run -- --snap …` into a hang.
+fn init() -> CellarApp {
+    if headless_invocation() {
+        CellarApp::in_memory(Vec::new())
+    } else {
+        CellarApp::boot()
+    }
+}
+
 pub fn app_spec() -> AppSpec<CellarApp> {
     AppSpec {
         min_size: Some(MIN_SIZE),
         fonts: assets::BUNDLED_FONTS,
         families: (theme::SANS_FAMILY, theme::MONO_FAMILY),
+        scenes: scenes::SCENES,
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Cellar", DEFAULT_SIZE, CellarApp::boot, view)
+        ..AppSpec::new("Cellar", DEFAULT_SIZE, init, view)
     }
 }
 

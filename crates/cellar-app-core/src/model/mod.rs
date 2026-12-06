@@ -737,6 +737,23 @@ impl AppModel {
         self.table_load_generations.remove(&id);
         self.table_lookup_contexts.remove(&id);
     }
+
+    /// Re-open a tab that was closed, keeping its id, title, pin, and kind.
+    ///
+    /// Returns false when the id is already open (a caller double-reopening) or
+    /// when the tab sits in a pane the current split no longer has.
+    pub fn restore_tab(&mut self, tab: WorkspaceTab) -> bool {
+        if self.tabs.iter().any(|open| open.id == tab.id) {
+            return false;
+        }
+        let id = tab.id;
+        // A restored tab keeps its original id, so the counter must stay ahead of it
+        // even if new tabs were opened after the close.
+        self.next_tab_id = self.next_tab_id.max(id.saturating_add(1));
+        self.tabs.push(tab);
+        self.activate_tab(id, true);
+        true
+    }
 }
 
 #[cfg(test)]

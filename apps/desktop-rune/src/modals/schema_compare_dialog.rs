@@ -2,9 +2,9 @@
 //! each side, manage the snapshot folder, and start the comparison.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 
 use super::*;
+use crate::runtime_bridge::{snapshot_directory, valid_snapshot_id};
 use crate::state::modals::{CompareSide, CompareSourceDraft, CompareSourceKind};
 use crate::theme::CellarPalette;
 use cellar_app_core::model::{SchemaCompareConfig, SchemaCompareSource};
@@ -13,10 +13,6 @@ use cellar_schema_diff::{SchemaSnapshot, SchemaSnapshotMeta};
 thread_local! {
     /// Snapshots are read once per dialog session; save and delete refresh it.
     static SNAPSHOT_CACHE: RefCell<Option<Vec<SchemaSnapshotMeta>>> = const { RefCell::new(None) };
-}
-
-fn snapshot_directory() -> Option<PathBuf> {
-    Some(cellar_runtime::cellar_dir()?.join("snapshots"))
 }
 
 /// The saved snapshots, newest first.
@@ -48,15 +44,13 @@ fn load_snapshots() -> Vec<SchemaSnapshotMeta> {
     snapshots
 }
 
-fn invalidate() {
-    SNAPSHOT_CACHE.with(|cache| *cache.borrow_mut() = None);
+/// Drop the cached list, so an async save or a delete is visible next frame.
+pub(crate) fn invalidate_snapshots() {
+    invalidate();
 }
 
-fn valid_snapshot_id(id: &str) -> bool {
-    !id.is_empty()
-        && id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+fn invalidate() {
+    SNAPSHOT_CACHE.with(|cache| *cache.borrow_mut() = None);
 }
 
 pub(super) fn schema_compare_dialog(
@@ -207,22 +201,43 @@ pub(super) fn schema_compare_dialog(
     }
     body = body.child(manager);
 
+    let live_capture = draft.kind == CompareSourceKind::Live
+        && draft.connection_id.is_some()
+        && !draft.database.trim().is_empty()
+        && !state.busy;
+    let save_label = if state.busy {
+        "Capturing…"
+    } else {
+        "Save snapshot"
+    };
+    let save = ui::button(
+        "compare-save-snapshot",
+        save_label,
+        ButtonKind::Secondary,
+        live_capture,
+        p,
+    );
+    let save = if live_capture {
+        save.on_press(|app: &mut CellarApp| app.spawn_save_schema_snapshot())
+    } else {
+        save
+    };
     body = body.child(
         row()
             .w_full()
             .items_center()
             .gap(p.px(8.))
-            .child(ui::button(
-                "compare-save-snapshot",
-                "Save snapshot",
-                ButtonKind::Secondary,
-                false,
-                p,
-            ))
+            .child(save)
             .child(ui::hint(
-                "Snapshot capture needs the async schema fetch; delete and compare are live now.",
+                "Captures the selected live database into the snapshot folder above.",
                 p,
             )),
+    );
+    body = body.children(
+        state
+            .message
+            .as_ref()
+            .map(|message| ui::status_line(message.clone(), p.insert, p)),
     );
     body = body.children(
         state

@@ -20,8 +20,40 @@ impl CellarApp {
         settings
             .font_size
             .replace_text(format!("{:.1}", self.preferences.font_size_px));
+        settings.sync_accent(&self.preferences.accent);
         self.modals.settings = Some(settings);
         self.modals.menus.dismiss();
+    }
+
+    /// Apply an accent colour, rebuild the theme, and persist the preference.
+    ///
+    /// `None` means the draft is not a complete `#RRGGBB` yet; the field keeps the
+    /// text the user is still typing and nothing else changes.
+    pub fn set_accent(&mut self, hex: Option<String>) -> bool {
+        let Some(accent) = hex else {
+            return false;
+        };
+        self.preferences.accent = accent.clone();
+        self.refresh_theme();
+        self.sync_appearance();
+        if let Some(settings) = self.modals.settings.as_mut() {
+            settings.sync_accent(&accent);
+        }
+        // Preferences travel with the session file, so this is the save.
+        self.save_session();
+        true
+    }
+
+    /// The accent from a swatch or a hex draft, normalised to `#rrggbb` lowercase.
+    ///
+    /// Returns `None` for anything that is not a `#` plus six hex digits, so a
+    /// partially typed value never writes a broken accent and the field's own
+    /// `#rrggbb` hint is the whole contract.
+    pub fn parse_accent(hex: &str) -> Option<String> {
+        let hex = hex.trim();
+        let digits = hex.strip_prefix('#')?;
+        (digits.len() == 6 && digits.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| format!("#{}", digits.to_ascii_lowercase()))
     }
 
     /// Open (or close) the command palette, rebuilding its entries.
@@ -141,8 +173,7 @@ impl CellarApp {
                 self.model.select_tab(id);
             }
             PaletteAction::CloseTab(id) => {
-                self.model.close_tab(id);
-                self.forget_tab(id);
+                self.close_tab(id);
             }
             PaletteAction::ToggleConnection(id) => {
                 if self.model.connection_expanded(&id) {
