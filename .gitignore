@@ -26,7 +26,6 @@ target/
 *.updater.key
 *.updater.key.pub
 tauri-signing-key*
-prototypes/target/
 
 # Cellar plugin development and release artifacts
 apps/cellar-browser/bin/

@@ -1,6 +1,6 @@
 # ADR 0004: GPUI production desktop client
 
-- **Status:** Accepted; migration completed in 1.0
+- **Status:** Superseded by [ADR 0005](0005-rune-desktop-client.md); the GPUI client shipped in 1.0
 - **Date:** 2026-08-14
 
 ## Context
@@ -41,5 +41,5 @@ preferences. GPUI is pinned to an exact version while its API is pre-1.0.
   be implemented and tested on macOS, Linux, and Windows.
 - GPUI upgrades are deliberate compatibility changes rather than automatic
   semver-range updates.
-- The validated spike is performance evidence only; production code is written
-  in `apps/desktop-gpui`.
+- The validated spike is performance evidence only; production code was written
+  in `apps/desktop-gpui` until that client was replaced (see ADR 0005).

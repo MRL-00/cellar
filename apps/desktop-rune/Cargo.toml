@@ -1,0 +1,34 @@
+[package]
+name = "cellar-desktop-rune"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+description = "Cellar native Rune desktop client"
+publish = false
+default-run = "cellar-desktop-rune"
+
+[dependencies]
+cellar-ai = { path = "../../crates/cellar-ai" }
+cellar-app-core = { path = "../../crates/cellar-app-core" }
+cellar-core = { path = "../../crates/cellar-core" }
+cellar-diff = { path = "../../crates/cellar-diff" }
+cellar-runtime = { path = "../../crates/cellar-runtime" }
+cellar-schema-diff = { path = "../../crates/cellar-schema-diff" }
+cellar-sql = { path = "../../crates/cellar-sql" }
+anyhow = { workspace = true }
+chrono = "0.4"
+dirs = "5"
+futures-util = "0.3"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rune = { workspace = true }
+rune-kit = { workspace = true }
+rune-highlights = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[features]
+default = []
+tooling = ["rune/tooling"]

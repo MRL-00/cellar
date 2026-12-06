@@ -28,7 +28,7 @@ the provider's model endpoint remains authoritative.
 
 ## Consequences
 
-- The DeepSeek key never enters GPUI view state or plain-text settings.
+- The DeepSeek key never enters UI view state or plain-text settings.
 - Cellar does not proxy or store DeepSeek requests.
 - Model changes do not require a Cellar release.
 - The shared transport can support additional fixed Chat Completions profiles

@@ -21,7 +21,8 @@ Read `SPEC.md` before product or architecture changes. It is canonical.
 
 Cellar 1.0 is a native Rust application. The former Tauri/React desktop client has been removed.
 
-- `apps/desktop-gpui/` — production GPUI shell, editor, grid, and native assets.
+- `apps/desktop-rune/` — production Rune shell, editor, grid, and native assets.
+- `crates/cellar-app-core/` — UI-independent app state, domain models, and reusable UI logic.
 - `apps/site/` — React/Vite marketing and download site; it is not app code.
 - `crates/cellar-runtime/` — application, connection, query, history, and transaction services.
 - `crates/cellar-core/` — shared traits, typed errors, schema/query contracts, and cell values.
@@ -35,12 +36,12 @@ Cellar 1.0 is a native Rust application. The former Tauri/React desktop client h
 Runtime shape:
 
 ```text
-GPUI entities/models -> cellar-runtime -> cellar-core traits -> concrete drivers
+Rune views + cellar-app-core state -> cellar-runtime -> cellar-core traits -> concrete drivers
 ```
 
-GPUI consumes bounded query pages directly from Rust services. Do not introduce a second IPC boundary or APIs that materialize unbounded result sets.
+Rune views consume bounded query pages directly from Rust services. Do not introduce a second IPC boundary or APIs that materialize unbounded result sets.
 
-A small read-only WebKit local-storage reader remains in `apps/desktop-gpui` solely to migrate layout and appearance preferences for users upgrading from pre-GPUI releases. Do not expand it into a compatibility client.
+A small read-only WebKit local-storage reader remains in `crates/cellar-app-core` (`domain/sidebar_layout.rs`) solely to migrate layout and appearance preferences for users upgrading from pre-Rune releases. Do not expand it into a compatibility client.
 
 The release workflow retains `@tauri-apps/cli` only for its standalone minisign-compatible signer and the already-issued updater key format. It is not a desktop runtime dependency.
 
@@ -86,7 +87,7 @@ Triage actionable findings before calling work ready to ship.
 - Do not commit generated build outputs such as `dist/` or `target/`.
 - Add dependencies only when necessary for the requested vertical slice.
 - Keep frontend TypeScript strict and Rust errors typed.
-- Keep executable SQL construction in typed Rust SQL/diff/driver builders, not GPUI view code or website components.
+- Keep executable SQL construction in typed Rust SQL/diff/driver builders, not Rune view code or website components.
 - Unimplemented controls must be visibly disabled/read-only, not presented as working.
 - Pull request titles must use conventional prefixes and never `codex:` or `[codex]`.
 - Human-authored source, documentation, and configuration files must stay below 800 lines. Split by responsibility before crossing the limit. Generated files, lockfiles, and binary assets are exempt.
@@ -106,7 +107,7 @@ Triage actionable findings before calling work ready to ship.
 
 - Keep the native UI dense, technical, and work-focused.
 - Dark theme is default; preserve light-theme support.
-- Native design tokens live in `apps/desktop-gpui/src/theme.rs`.
+- Native design tokens live in `apps/desktop-rune/src/theme.rs`.
 - Prefer keyboard-first interactions; the command palette is Cmd/Ctrl+K.
 - Use monospace for SQL, identifiers, and data.
 - Maintain bounded row and column rendering in the grid.
@@ -115,6 +116,6 @@ Triage actionable findings before calling work ready to ship.
 ## Known gaps
 
 - External plugin loading and its SDK are planned but not implemented. Prefer an out-of-process JSON-RPC design for crash and ABI isolation unless an ADR changes it.
-- Semantic accessibility for custom GPUI controls still needs broader platform coverage.
+- Semantic accessibility for custom Rune controls still needs broader platform coverage.
 - Windows and Linux optimized builds are checked in CI, but signed release packaging currently ships macOS Apple Silicon only.
 - Several contributor and driver/plugin authoring documents referenced by `SPEC.md` do not exist yet.

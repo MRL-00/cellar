@@ -1,0 +1,73 @@
+name: Rune desktop
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Rune needs no Apple MetalToolchain on macOS: it drives Metal through wgpu.
+# The pinned toolchain in rust-toolchain.toml is the release toolchain, and
+# dtolnay/rust-toolchain reads it when no version is given.
+env:
+  RUST_TOOLCHAIN: "1.99.1"
+
+jobs:
+  release-build:
+    name: ${{ matrix.name }} release build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull requests build macOS only; pushes to main build every platform.
+        # A job-level `if` can't read `matrix`, so the event picks the list here.
+        include: ${{ fromJSON(github.event_name == 'push' && '[{"name":"macOS","os":["self-hosted","macOS","ARM64","mac-mini"]},{"name":"Linux","os":["self-hosted","Linux","X64","ubuntu-vm"]},{"name":"Windows","os":"windows-latest"}]' || '[{"name":"macOS","os":["self-hosted","macOS","ARM64","mac-mini"]}]') }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            clang \
+            cmake \
+            libasound2-dev \
+            libdbus-1-dev \
+            libfontconfig-dev \
+            libglib2.0-dev \
+            libssl-dev \
+            libvulkan1 \
+            libwayland-dev \
+            libx11-xcb-dev \
+            libxkbcommon-x11-dev \
+            libzstd-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy, rustfmt
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+
+      - name: Build optimized Rune desktop
+        run: cargo build --locked --release -p cellar-desktop-rune
+
+      - name: Run native model and desktop tests
+        run: cargo test --locked -p cellar-app-core -p cellar-desktop-rune
+
+      - name: Check the whole workspace
+        run: cargo check --locked --workspace
+
+      - name: Format and lint the desktop crates
+        if: runner.os != 'Windows'
+        run: |
+          cargo fmt -p cellar-app-core -p cellar-desktop-rune --check
+          cargo clippy --locked -p cellar-app-core -p cellar-desktop-rune --all-targets

@@ -1,8 +1,13 @@
 # GPUI migration record
 
+> Historical. This checklist records the completed migration from the former
+> Tauri/React client to GPUI, the client that shipped in 1.0. The shipped client
+> is now the Rune app in `apps/desktop-rune` ([ADR 0005](architecture/adr/0005-rune-desktop-client.md));
+> these results are kept as migration evidence.
+
 This checklist records the completed migration from the former Tauri/React
-client to GPUI. GPUI is the only shipped desktop client as of 1.0. Unchecked
-items are current product gaps, not reasons to retain the old implementation.
+client to GPUI. Unchecked items were product gaps at the time of that
+migration, not reasons to keep the old implementation.
 
 Legend: `[x]` verified in GPUI; `[ ]` not yet at parity.
 
