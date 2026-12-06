@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/cellar-extension-service",
     "apps/desktop-gpui",
+    "apps/desktop-rune",
     "crates/cellar-ai",
+    "crates/cellar-app-core",
     "crates/cellar-core",
     "crates/cellar-runtime",
     "crates/cellar-drivers/convex",
@@ -35,6 +37,21 @@ anyhow = "1"
 # serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Rune UI stack (pinned dev revision)
+rune = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881", default-features = false, features = ["accessibility", "metal-backend", "native-file-dialog", "svg", "x11"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881", default-features = false, features = ["syntax", "markdown"] }
+rune-highlights = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "e1441ff9c4bebf6016b7cf13f3752fcf167e8881" }
 
 [profile.release]
 codegen-units = 1

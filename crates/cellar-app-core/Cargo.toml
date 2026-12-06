@@ -1,0 +1,32 @@
+[package]
+name = "cellar-app-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UI-framework-agnostic domain models, state, and helpers for Cellar desktop"
+publish = false
+
+[dependencies]
+cellar-ai = { path = "../cellar-ai" }
+cellar-core = { path = "../cellar-core" }
+cellar-diff = { path = "../cellar-diff" }
+cellar-runtime = { path = "../cellar-runtime" }
+cellar-schema-diff = { path = "../cellar-schema-diff" }
+cellar-sql = { path = "../cellar-sql" }
+anyhow = { workspace = true }
+base64 = "0.22"
+chrono = "0.4"
+dirs = "5"
+flate2 = "1"
+minisign-verify = "0.2"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+tar = "0.4"
+tempfile = "3"
+tokio = { workspace = true }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
