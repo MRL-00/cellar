@@ -11,72 +11,84 @@ pub(super) fn save_template(app: &CellarApp, p: &CellarPalette, vp: Viewport) ->
     let body = col()
         .w_full()
         .min_h(0.0)
-        .max_h(vp.body_height(p, 40.))
-        .padding(p.px(14.))
-        .gap(p.px(10.))
-        .child(ui::form_row(
-            "Name",
-            Some("Shown in the palette's Templates group"),
-            p,
-            ui::field_box(
-                ui::input(&state.name, "Active users by plan", false, p)
+        .max_h(vp.body_height(p, 20.))
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .px(p.px(16.))
+        .py(p.px(14.))
+        .child(field_label("Name", None, p))
+        .child(
+            row()
+                .w_full()
+                .h(p.px(30.))
+                .mb(p.px(12.))
+                .px(p.px(10.))
+                .items_center()
+                .radius(p.px(5.))
+                .border(1.0, p.border_strong)
+                .focus_within_ring(1.0, -1.0, p.accent)
+                .child(
+                    ui::input(&state.name, "Active users by plan", false, p)
+                        .on_edit(|app: &mut CellarApp| {
+                            &mut app.modals.save_template.as_mut().expect("template").name
+                        })
+                        .build(k)
+                        .key("template-name")
+                        .grow(1.0),
+                ),
+        )
+        .child(field_label("Description", Some("(optional)"), p))
+        .child(
+            row()
+                .w_full()
+                .h(p.px(44.))
+                .mb(p.px(12.))
+                .px(p.px(10.))
+                .items_center()
+                .radius(p.px(5.))
+                .border(1.0, p.border_strong)
+                .focus_within_ring(1.0, -1.0, p.accent)
+                .child(
+                    ui::input(
+                        &state.description,
+                        "Counts signups per plan for the last 30 days",
+                        false,
+                        p,
+                    )
                     .on_edit(|app: &mut CellarApp| {
-                        &mut app.modals.save_template.as_mut().expect("template").name
+                        &mut app
+                            .modals
+                            .save_template
+                            .as_mut()
+                            .expect("template")
+                            .description
                     })
                     .build(k)
-                    .key("template-name")
+                    .key("template-description")
                     .grow(1.0),
-                p,
-            ),
-        ))
-        .child(ui::form_row(
-            "Description",
-            Some("What this query answers"),
+                ),
+        )
+        .child(field_label("SQL", None, p))
+        .child(ui::code_block(
+            state.sql.trim().to_owned(),
+            Some(128.0),
             p,
-            ui::field_box(
-                ui::input(
-                    &state.description,
-                    "Counts signups per plan for the last 30 days",
-                    false,
-                    p,
-                )
-                .on_edit(|app: &mut CellarApp| {
-                    &mut app
-                        .modals
-                        .save_template
-                        .as_mut()
-                        .expect("template")
-                        .description
-                })
-                .build(k)
-                .key("template-description")
-                .grow(1.0),
-                p,
-            ),
-        ))
-        .child(ui::form_row(
-            "SQL",
-            None,
-            p,
-            ui::code_block(state.sql.clone(), Some(220.0), p, k),
+            k,
         ))
         .children(
             state
                 .error
                 .as_ref()
-                .map(|error| ui::status_line(error.clone(), p.prod, p)),
+                .map(|error| ui::status_line(error.clone(), p.prod, p).mt(p.px(8.))),
         );
 
     let footer = ui::footer(
         row()
             .w_full()
             .items_center()
+            .justify_end()
             .gap(p.px(8.))
-            .child(ui::hint(
-                "Templates stay on this machine with your other query history.",
-                p,
-            ))
-            .child(el().grow(1.0))
             .child(
                 ui::button("template-cancel", "Cancel", ButtonKind::Secondary, true, p)
                     .on_press(|app: &mut CellarApp| dismiss(app, Dialog::SaveTemplate)),
@@ -103,10 +115,10 @@ pub(super) fn save_template(app: &CellarApp, p: &CellarPalette, vp: Viewport) ->
         "save-template",
         p,
         vp,
-        PanelSize::auto(560.0),
+        PanelSize::auto(520.0),
         ui::header(
             "save-template",
-            "Save query as template",
+            "Save query template",
             Some(&crate::assets::STAR),
             None,
             p,
@@ -137,4 +149,19 @@ fn save(app: &mut CellarApp) {
         let _ = cellar_runtime::query_templates::save(template).await;
     });
     app.modals.save_template = None;
+}
+
+/// A label above its control, as the template dialog draws them.
+fn field_label(label_text: &'static str, hint_text: Option<&'static str>, p: &CellarPalette) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .gap(p.px(4.))
+        .mb(p.px(4.))
+        .child(
+            text(label_text)
+                .font(TextStyle::new(p.px(12.), 500.))
+                .color(p.fg_secondary),
+        )
+        .children(hint_text.map(|hint_text| ui::hint(hint_text, p)))
 }

@@ -10,7 +10,6 @@ use cellar_app_core::domain::schema_visibility::{
     set_schema_selection,
 };
 use cellar_core::schema::Schema;
-use rune_kit::Checkbox;
 
 pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Option<El> {
     let state = app.modals.schema_visibility.as_ref()?;
@@ -23,9 +22,12 @@ pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport
         .map(|database| database.schemas.clone())
         .unwrap_or_default();
     let matching = filter_schemas(&all, &state.search.text);
-    let visible = all.len() - state.hidden.len();
+    let visible = all
+        .iter()
+        .filter(|schema| !state.hidden.contains(&schema.name))
+        .count();
 
-    let mut list = col().w_full().gap(p.px(2.)).key("visibility-list");
+    let mut list = col().w_full().gap(0.0).key("visibility-list");
     if all.is_empty() {
         list = list.child(ui::empty_state(
             "This database has no schemas loaded yet.",
@@ -41,30 +43,38 @@ pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport
         let objects = schema.tables.len() + schema.views.len();
         list = list.child(
             row()
-                .key(format!("visibility-schema-{name}"))
+                .key(format!("visibility-toggle-{name}"))
                 .w_full()
+                .h(p.px(28.))
                 .items_center()
                 .gap(p.px(8.))
-                .px(p.px(6.))
-                .py(p.px(3.))
-                .radius(p.px(4.))
-                .hover_fill(p.menu_hover)
+                .px(p.px(12.))
+                .hover_fill(p.panel_raised)
+                .on_press(move |app: &mut CellarApp| {
+                    if let Some(state) = app.modals.schema_visibility.as_mut() {
+                        if !state.hidden.remove(&toggle_name) {
+                            state.hidden.insert(toggle_name.clone());
+                        }
+                        state.show_hidden = true;
+                    }
+                })
+                .child(check_box(shown, p))
                 .child(
-                    Checkbox::new(shown)
-                        .label(name.clone())
-                        .on_toggle(move |app: &mut CellarApp| {
-                            if let Some(state) = app.modals.schema_visibility.as_mut() {
-                                if !state.hidden.remove(&toggle_name) {
-                                    state.hidden.insert(toggle_name.clone());
-                                }
-                                state.show_hidden = true;
-                            }
-                        })
-                        .build(k)
-                        .key(format!("visibility-toggle-{name}")),
+                    icon(&crate::assets::SCHEMA, p.px(12.))
+                        .color(p.fg_muted)
+                        .a11y_hidden(),
                 )
-                .child(el().grow(1.0))
-                .child(ui::hint(format!("{objects} object(s)"), p)),
+                .child(
+                    text(name.clone())
+                        .font(TextStyle::new(p.px(12.), 400.))
+                        .color(p.fg_secondary)
+                        .grow(1.0),
+                )
+                .child(
+                    text(objects.to_string())
+                        .font(TextStyle::new(p.px(10.), 400.).mono())
+                        .color(p.fg_muted),
+                ),
         );
     }
 
@@ -75,93 +85,80 @@ pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .padding(p.px(14.))
         .gap(p.px(8.))
         .child(
-            row()
+            col()
                 .w_full()
-                .items_center()
+                .shrink_by(0.0)
                 .gap(p.px(8.))
-                .child(ui::hint(format!("{visible} of {} visible", all.len()), p))
-                .child(el().grow(1.0))
-                .child(ui::hint(
-                    format!("{}/{}", state.connection_id, state.database),
-                    p,
-                )),
-        )
-        .child(
-            row()
-                .w_full()
-                .h(p.px(28.))
-                .px(p.px(6.))
-                .items_center()
-                .gap(p.px(6.))
-                .radius(p.px(4.))
-                .border(1.0, p.border)
-                .fill(p.inset)
+                .px(p.px(12.))
+                .py(p.px(8.))
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
                 .child(
-                    icon(&crate::assets::SEARCH, p.px(11.))
-                        .color(p.fg_muted)
-                        .a11y_hidden(),
+                    row()
+                        .w_full()
+                        .h(p.px(28.))
+                        .px(p.px(6.))
+                        .items_center()
+                        .gap(p.px(6.))
+                        .radius(p.px(4.))
+                        .border(1.0, p.border_strong)
+                        .child(
+                            icon(&crate::assets::SEARCH, p.px(11.))
+                                .color(p.fg_muted)
+                                .a11y_hidden(),
+                        )
+                        .child(
+                            ui::input(&state.search, "Filter schemas", false, p)
+                                .on_edit(|app: &mut CellarApp| {
+                                    &mut app
+                                        .modals
+                                        .schema_visibility
+                                        .as_mut()
+                                        .expect("visibility dialog")
+                                        .search
+                                })
+                                .build(k)
+                                .key("visibility-filter")
+                                .grow(1.0),
+                        ),
                 )
                 .child(
-                    ui::input(&state.search, "Filter schemas", false, p)
-                        .on_edit(|app: &mut CellarApp| {
-                            &mut app
-                                .modals
-                                .schema_visibility
-                                .as_mut()
-                                .expect("visibility dialog")
-                                .search
-                        })
-                        .build(k)
-                        .key("visibility-filter")
-                        .grow(1.0),
+                    row()
+                        .w_full()
+                        .items_center()
+                        .flex_wrap()
+                        .gap(p.px(4.))
+                        .child(preset_chip("visibility-all", "All", SchemaPreset::All, p))
+                        .child(preset_chip(
+                            "visibility-none",
+                            "None",
+                            SchemaPreset::None,
+                            p,
+                        ))
+                        .child(preset_chip(
+                            "visibility-non-empty",
+                            "Non-empty",
+                            SchemaPreset::NonEmpty,
+                            p,
+                        ))
+                        .child(preset_chip(
+                            "visibility-empty",
+                            "Empty",
+                            SchemaPreset::Empty,
+                            p,
+                        )),
                 ),
         )
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(p.px(6.))
-                .child(
-                    ui::button(
-                        "visibility-all",
-                        "Select all",
-                        ButtonKind::Secondary,
-                        true,
-                        p,
-                    )
-                    .on_press(|app: &mut CellarApp| preset(app, SchemaPreset::All)),
-                )
-                .child(
-                    ui::button("visibility-none", "Clear", ButtonKind::Secondary, true, p)
-                        .on_press(|app: &mut CellarApp| preset(app, SchemaPreset::None)),
-                )
-                .child(el().grow(1.0))
-                .child(ui::hint(
-                    "Hidden schemas stay in the database; only the sidebar changes.",
-                    p,
-                )),
-        )
-        .child(ui::list(260.0, p, list));
+        .child(ui::list(280.0, p, list));
 
     let footer = ui::footer(
         row()
             .w_full()
             .items_center()
             .gap(p.px(8.))
+            .child(ui::hint(format!("{visible}/{} visible", all.len()), p))
             .child(el().grow(1.0))
-            .child(
-                ui::button(
-                    "visibility-cancel",
-                    "Cancel",
-                    ButtonKind::Secondary,
-                    true,
-                    p,
-                )
-                .on_press(|app: &mut CellarApp| dismiss(app, Dialog::SchemaVisibility)),
-            )
             .child(
                 ui::button(
                     "visibility-defaults",
@@ -178,6 +175,16 @@ pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport
                 }),
             )
             .child(
+                ui::button(
+                    "visibility-cancel",
+                    "Cancel",
+                    ButtonKind::Secondary,
+                    true,
+                    p,
+                )
+                .on_press(|app: &mut CellarApp| dismiss(app, Dialog::SchemaVisibility)),
+            )
+            .child(
                 ui::button("visibility-save", "Save", ButtonKind::Primary, true, p).on_press(save),
             ),
         p,
@@ -190,15 +197,62 @@ pub(super) fn schema_visibility(app: &CellarApp, p: &CellarPalette, vp: Viewport
         PanelSize::auto(420.0),
         ui::header(
             "schema-visibility",
-            "Choose schemas",
+            "Visible schemas",
             Some(&crate::assets::SCHEMA),
-            None,
+            Some(
+                text(state.database.clone())
+                    .font(TextStyle::new(p.px(11.), 400.).mono())
+                    .color(p.fg_muted),
+            ),
             p,
             |app: &mut CellarApp| dismiss(app, Dialog::SchemaVisibility),
         ),
         body,
         footer,
     ))
+}
+
+/// The 14 pt checkbox the GPUI client draws in this list.
+fn check_box(checked: bool, p: &CellarPalette) -> El {
+    let mut box_ = row()
+        .size(p.px(14.), p.px(14.))
+        .center()
+        .shrink_by(0.0)
+        .radius(p.px(3.))
+        .border(1.0, if checked { p.accent } else { p.border_strong })
+        .fill(if checked { p.accent } else { p.bg });
+    if checked {
+        box_ = box_.child(
+            icon(&crate::assets::CHECK, p.px(9.))
+                .color(p.accent_fg)
+                .a11y_hidden(),
+        );
+    }
+    box_
+}
+
+/// One bulk-selection chip: 20 pt tall, 10.5 pt label, raised on the panel.
+fn preset_chip(
+    key: &'static str,
+    label_text: &'static str,
+    preset_value: SchemaPreset,
+    p: &CellarPalette,
+) -> El {
+    row()
+        .key(key)
+        .h(p.px(20.))
+        .px(p.px(8.))
+        .center()
+        .radius(p.px(3.))
+        .border(1.0, p.border_strong)
+        .fill(p.panel_raised)
+        .hover_fill(p.menu_hover)
+        .on_press(move |app: &mut CellarApp| preset(app, preset_value))
+        .child(
+            text(label_text)
+                .font(TextStyle::new(p.px(10.5), 500.))
+                .color(p.fg_secondary),
+        )
 }
 
 /// Persist the selection the sidebar reads, then close.

@@ -5,10 +5,13 @@
 //! hands work to [`crate::runtime_bridge`]; completions arrive back through the
 //! `std::sync::mpsc` channel drained by [`crate::runtime_bridge::poll`].
 
+pub mod ai_context_ui;
 pub mod commands;
+pub mod metadata;
 pub mod modals;
 pub mod palette;
 pub mod panels;
+pub mod quick_filter;
 pub mod session;
 pub mod workspace_ui;
 
@@ -165,6 +168,10 @@ impl CellarApp {
                 let history = HistoryStore::load().await.ok().map(Arc::new);
                 (registry, connections, preferences, sidebar_layout, history)
             });
+        // A `~/.cellar/preferences.json` written by a native build is more
+        // explicit than the WebKit local-storage migration, but the session
+        // still wins: it is the newest write and `restore_session` applies it.
+        let preferences = load_preferences_file().unwrap_or(preferences);
         let mut app = Self::new(
             connections,
             Arc::new(registry),
@@ -176,7 +183,12 @@ impl CellarApp {
         app.ai.config = cellar_app_core::domain::ai_config::PersistedAi::load();
         app.restore_session();
         app.ai.allow_writes = app.ai.config.allow_writes;
-        app.spawn_ai_key_status();
+        // Ask the keychain, seed a default model, and start discovery: without
+        // this the drawer renders `no model` until the user sends a prompt.
+        app.initialize_ai();
+        // Schema context and the structure summary follow the restored tabs.
+        app.reload_ai_context();
+        app.sync_structure_info();
         app
     }
 
@@ -321,6 +333,12 @@ impl CellarApp {
 
     pub fn toggle_ai_panel(&mut self) -> bool {
         self.panels.ai_panel_open = !self.panels.ai_panel_open;
+        if self.panels.ai_panel_open {
+            // Opening the drawer is the moment the schema context must be
+            // right; discovery may also have never run (no boot-time key).
+            self.reload_ai_context();
+            self.ensure_ai_models();
+        }
         self.panels.ai_panel_open
     }
 
@@ -625,6 +643,19 @@ fn theme_for(preferences: &Preferences, dark: bool) -> CellarTheme {
         preferences.density == cellar_app_core::preferences::Density::Compact,
         &preferences.mono_font,
     )
+}
+
+/// `~/.cellar/preferences.json`, when a native build (or the user) wrote one.
+///
+/// The GPUI client kept preferences inside `gpui-session.json`; this file is
+/// the native, inspectable equivalent. A missing or malformed file is not an
+/// error: the migration path above stays authoritative.
+fn load_preferences_file() -> Option<Preferences> {
+    let path = cellar_runtime::cellar_dir()?.join("preferences.json");
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice::<Preferences>(&bytes)
+        .ok()
+        .map(Preferences::sanitized)
 }
 
 fn panels_for(layout: &SidebarLayout) -> PanelLayout {

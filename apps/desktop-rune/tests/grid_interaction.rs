@@ -209,22 +209,28 @@ fn the_row_menu_copy_action_copies_the_selection() {
 
 #[test]
 fn the_workspace_chrome_wraps_the_grid() {
+    // The GPUI 1.0.14 table workspace was the filter bar, the grid, and the
+    // footer: no second toolbar above them.
     let runtime = grid_runtime(sample_result());
     for key in [
         "table-workspace",
-        "table-toolbar",
         "table-filter-bar",
         "table-quick-filter",
         "table-refresh",
         "data-grid",
         "data-grid-header",
         "table-footer",
+        "grid-export",
         "grid-prev",
         "grid-next",
         "grid-reload",
     ] {
         assert!(runtime.find(key).is_some(), "missing {key}");
     }
+    assert!(
+        runtime.find("table-toolbar").is_none(),
+        "the duplicated toolbar is gone"
+    );
 }
 
 #[test]
@@ -299,4 +305,160 @@ fn a_wide_grid_scrolls_columns_wherever_the_pointer_is() {
         near_right, near_left,
         "the wheel catcher moved with the content"
     );
+}
+
+/// A grid with enough rows to scroll vertically.
+fn tall_result() -> QueryResult {
+    let rows = (0..400)
+        .map(|index| {
+            vec![
+                CellValue::Text(format!("row-{index:03}")),
+                CellValue::Text(format!("person{index}@cellar.dev")),
+                CellValue::Int(index as i64),
+            ]
+        })
+        .collect();
+    QueryResult {
+        rows,
+        ..sample_result()
+    }
+}
+
+/// Clicks the first element whose text is exactly `label`.
+fn click_text(runtime: &mut Runtime<CellarApp>, label: &str) {
+    let (x, y) = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.text.as_deref() == Some(label))
+        .map(|element| {
+            (
+                element.rect[0] + element.rect[2] / 2.0,
+                element.rect[1] + element.rect[3] / 2.0,
+            )
+        })
+        .unwrap_or_else(|| panic!("no element reads {label}"));
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+}
+
+#[test]
+fn the_gutter_scrolls_with_the_columns_until_columns_are_frozen() {
+    // Nothing is frozen by default, so the row-number gutter travels with the
+    // grid exactly as GPUI's did.
+    let mut runtime = grid_runtime(wide_result());
+    let (gutter_x, _) = first_row_gutter(&runtime);
+    for _ in 0..3 {
+        runtime.wheel_xy(700.0, 200.0, -400.0, 0.0);
+        runtime.frame(0.0);
+    }
+    let gutter_after = runtime.find("row-num-0").map_or(f32::MIN, |rect| rect.0);
+    assert!(
+        gutter_after < gutter_x,
+        "the gutter scrolls with the columns, was {gutter_x} now {gutter_after}"
+    );
+
+    // Freezing through the header menu pins the gutter and that column.
+    let mut runtime = grid_runtime(wide_result());
+    let (x, y) = runtime
+        .find("grid-1-header-0")
+        .expect("the first column header is mounted");
+    runtime.secondary_down(x, y);
+    runtime.secondary_up(x, y);
+    runtime.frame(0.0);
+    runtime.frame(0.0);
+    click_text(&mut runtime, "Pin columns through here");
+    let (gutter_x, _) = first_row_gutter(&runtime);
+    let gutter_header = runtime
+        .find("data-grid-gutter-header")
+        .expect("the gutter corner is mounted");
+    for _ in 0..3 {
+        runtime.wheel_xy(700.0, 200.0, -400.0, 0.0);
+        runtime.frame(0.0);
+    }
+    let (after_x, _) = runtime
+        .find("row-num-0")
+        .expect("the frozen gutter stays mounted");
+    assert!(
+        (after_x - gutter_x).abs() < 1.0,
+        "a frozen gutter stays put, was {gutter_x} now {after_x}"
+    );
+    let gutter_header_after = runtime
+        .find("data-grid-gutter-header")
+        .expect("the gutter corner is mounted");
+    assert!(
+        (gutter_header_after.0 - gutter_header.0).abs() < 1.0,
+        "the header's gutter corner is frozen too"
+    );
+    let mounted = runtime
+        .elements()
+        .into_iter()
+        .filter(|element| {
+            element
+                .key
+                .as_deref()
+                .is_some_and(|key| key.starts_with("grid-1-cell-") && key.ends_with("-0"))
+        })
+        .count();
+    assert!(
+        mounted < 40,
+        "a wide grid mounts only the visible column band, mounted {mounted}"
+    );
+}
+
+/// The drawn rect of the element authored with `key`, when it is mounted.
+fn rect_of(runtime: &Runtime<CellarApp>, key: &str) -> Option<[f32; 4]> {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .map(|element| element.rect)
+}
+
+#[test]
+fn the_header_stays_pinned_and_rows_scroll_vertically() {
+    let mut runtime = grid_runtime(tall_result());
+    let header = rect_of(&runtime, "data-grid-header").expect("the header is mounted");
+    let rows = rect_of(&runtime, "grid-1-rows").expect("the rows are mounted");
+    assert!(
+        rows[3] > 400.0 * 20.0,
+        "a tall grid reserves every row's height, got {}",
+        rows[3]
+    );
+    runtime.wheel_xy(700.0, 400.0, 0.0, -900.0);
+    runtime.frame(0.0);
+    let header_after = rect_of(&runtime, "data-grid-header").expect("the header is mounted");
+    assert!(
+        (header_after[1] - header[1]).abs() < 1.0,
+        "the header stays stuck to the top of the grid: {:?} -> {:?}",
+        header,
+        header_after
+    );
+    let rows_after = rect_of(&runtime, "grid-1-rows").expect("the rows are mounted");
+    assert!(
+        rows_after[1] < rows[1] - 400.0,
+        "the rows scrolled under the stuck header: {:?} -> {:?}",
+        rows,
+        rows_after
+    );
+}
+
+#[test]
+fn the_footer_export_button_opens_the_format_menu() {
+    let mut runtime = grid_runtime(sample_result());
+    let (x, y) = runtime
+        .find("grid-export")
+        .expect("the footer has an export button");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    for format in ["CSV", "TSV", "JSON", "SQL"] {
+        assert!(
+            runtime
+                .elements()
+                .into_iter()
+                .any(|element| element.text.as_deref() == Some(format)),
+            "the export menu offers {format}"
+        );
+    }
 }

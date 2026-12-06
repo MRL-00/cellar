@@ -128,7 +128,7 @@ pub(super) fn command_palette(app: &CellarApp, p: &CellarPalette, vp: Viewport) 
         )
         .child(ui::keycap("esc", p));
 
-    let footer = ui::footer(
+    let footer = ui::footer_sized(
         row()
             .w_full()
             .items_center()
@@ -149,6 +149,7 @@ pub(super) fn command_palette(app: &CellarApp, p: &CellarPalette, vp: Viewport) 
             )
             .child(el().grow(1.0))
             .child(ui::hint(format!("{count} matches"), p)),
+        30.0,
         p,
     );
 
@@ -156,7 +157,7 @@ pub(super) fn command_palette(app: &CellarApp, p: &CellarPalette, vp: Viewport) 
         "palette",
         p,
         vp,
-        PanelSize::auto(580.0),
+        PanelSize::auto(580.0).top(0.14),
         header,
         col()
             .w_full()

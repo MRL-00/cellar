@@ -1,8 +1,9 @@
-//! One data cell: its state tint, text or rich summary, the inline editor, and
-//! the handlers that drive grid selection, editing, and popovers.
+//! One data cell: its state tint, single-line text or rich summary, the inline
+//! editor, and the handlers that drive grid selection, editing, and popovers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use cellar_app_core::grid::ColorToken;
 use cellar_app_core::grid::json::{JsonLayout, JsonToken, highlight_json};
 use cellar_app_core::grid::rich_format::{
     INLINE_ARRAY_CHIPS, INLINE_BYTES, INLINE_JSON_LIMIT, array_overflow, empty_array_label,
@@ -13,8 +14,8 @@ use cellar_app_core::grid::row_format::{
 };
 use cellar_app_core::grid::selection_helpers::CellPosition;
 use cellar_core::value::CellValue;
-use rune::{Color, El, Key, KeyEvent, TextStyle, Tx, el, icon, row, text};
-use rune_kit::{Cell, Kit, TextInput};
+use rune::{Color, El, Key, KeyEvent, Span, TextStyle, Tx, el, icon, row, text};
+use rune_kit::{Kit, TextInput};
 
 use cellar_app_core::grid::date_picker_model::date_editor_kind;
 
@@ -25,6 +26,9 @@ use crate::theme::CellarPalette;
 
 use super::extras;
 use super::util::grid_mut;
+
+/// Text longer than this is not probed for JSON, so painting stays bounded.
+const JSON_PROBE_LIMIT: usize = 4096;
 
 /// Everything one cell needs, gathered once per rendered row.
 pub struct CellCtx<'a> {
@@ -62,12 +66,9 @@ impl<'a> CellCtx<'a> {
             .map_or("", |column| column.data_type.as_str())
     }
 
-    /// Builds the component cell for `row` and the column id `col`.
-    pub fn cell(&self, row_index: usize, column: usize) -> Cell {
-        Cell::el(self.render(row_index, column))
-    }
-
-    fn render(&self, row_index: usize, column: usize) -> El {
+    /// The cell element for `row_index` and `column`. The caller sizes it to the
+    /// column; everything else about the cell's furniture lives here.
+    pub fn render(&self, row_index: usize, column: usize) -> El {
         let p = self.palette();
         let position = CellPosition {
             row: row_index,
@@ -107,28 +108,30 @@ impl<'a> CellCtx<'a> {
             token_color(background, p)
         };
 
+        // Every cell carries the column rule on its left and strict clipping, so
+        // a long value can never bleed into its neighbour.
         let mut cell = row()
             .key(format!("{}-cell-{row_index}-{column}", self.key))
             .w_full()
             .h_full()
-            .px(p.px(8.))
+            .shrink()
             .items_center()
             .gap(p.px(5.))
+            .px(p.px(8.))
+            .clip_soft(0.0)
+            .border_sides([0.0, 0.0, 0.0, 1.0], p.grid_line)
             .fill(fill);
         if focused {
-            cell = cell.border(1.0, p.accent);
+            cell = cell.outline(1.0, -1.0, p.accent);
         }
 
         let editing = self.editable && self.grid.editing_cell == Some(position);
         let content = if editing {
             editor(self, row_index, column)
         } else if deleted || pending.is_some() {
-            text(display.clone())
-                .font(TextStyle::new(p.px(12.), 400.).mono())
-                .color(token_color(foreground, p))
-                .truncate()
+            single_line(display.clone(), p, token_color(foreground, p))
         } else {
-            rich_content(self, row_index, column, &display, is_null, selected)
+            rich_content(self, row_index, column, &display, is_null, selected, value)
         };
         cell = cell.child(content);
 
@@ -198,7 +201,8 @@ impl<'a> CellCtx<'a> {
     }
 }
 
-fn token_color(token: cellar_app_core::grid::ColorToken, p: &CellarPalette) -> Color {
+/// Maps a shared colour token onto the live palette.
+pub fn token_color(token: ColorToken, p: &CellarPalette) -> Color {
     use cellar_app_core::grid::ColorToken as T;
     match token {
         T::Panel => p.panel,
@@ -222,6 +226,7 @@ fn token_color(token: cellar_app_core::grid::ColorToken, p: &CellarPalette) -> C
     }
 }
 
+/// The JSON token palette, shared with the expanded viewer.
 pub fn json_color(token: JsonToken, p: &CellarPalette) -> Color {
     match token {
         JsonToken::Key => p.fg,
@@ -232,10 +237,9 @@ pub fn json_color(token: JsonToken, p: &CellarPalette) -> Color {
     }
 }
 
-/// Builds the row-number gutter cell for `row`. It carries no press handler, so
-/// a press on it is the table row's own: selection, Shift range and the
-/// secondary modifier all behave as on any other part of the row.
-pub fn gutter_cell(grid: &TableGridState, p: &CellarPalette, row_index: usize) -> Cell {
+/// Builds the row-number gutter cell for `row`: a panel column with the gutter's
+/// right rule, its index right-aligned, and an accent fill while selected.
+pub fn gutter_cell(grid: &TableGridState, p: &CellarPalette, row_index: usize) -> El {
     let selected = grid.selected_rows.contains(&row_index);
     let focused = grid.focused_cell.map(|cell| cell.row) == Some(row_index);
     let base = if selected { p.accent } else { p.panel };
@@ -243,29 +247,53 @@ pub fn gutter_cell(grid: &TableGridState, p: &CellarPalette, row_index: usize) -
         p.accent
     } else {
         match row_background(false, row_index) {
-            cellar_app_core::grid::ColorToken::PanelMuted => p.panel_muted,
+            ColorToken::PanelMuted => p.panel_muted,
             _ => p.panel,
         }
     };
-    Cell::el(
-        row()
-            .key(format!("row-num-{row_index}"))
-            .w_full()
-            .h_full()
-            .center()
-            .fill(crate::theme::opaque_over(base, tint))
-            .child(
-                text((row_index + 1).to_string())
-                    .font(TextStyle::new(p.px(11.), 400.).mono())
-                    .color(if selected {
-                        p.accent_fg
-                    } else if focused {
-                        p.fg_secondary
-                    } else {
-                        p.fg_muted
-                    }),
-            ),
-    )
+    row()
+        .key(format!("row-num-{row_index}"))
+        .w(super::util::GUTTER_WIDTH)
+        .h_full()
+        .shrink()
+        .items_center()
+        .justify_end()
+        .pr(p.px(6.))
+        .clip_soft(0.0)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.grid_line)
+        .fill(crate::theme::opaque_over(base, tint))
+        .child(
+            text((row_index + 1).to_string())
+                .font(TextStyle::new(p.px(11.), 400.).mono())
+                .color(if selected {
+                    p.accent_fg
+                } else if focused {
+                    p.fg_secondary
+                } else {
+                    p.fg_muted
+                }),
+        )
+}
+
+/// A single-line cell value: clipped and elided rather than wrapped.
+fn single_line(value: String, p: &CellarPalette, color: Color) -> El {
+    text(inline_control(value))
+        .font(TextStyle::new(p.px(12.), 400.).mono())
+        .color(color)
+        .truncate()
+        .shrink()
+        .min_w(0.0)
+}
+
+/// Collapses line breaks so no cell shows raw control glyphs.
+fn inline_control(value: String) -> String {
+    if !value.contains(['\n', '\r', '\t']) {
+        return value;
+    }
+    value
+        .replace("\r\n", "⏎")
+        .replace(['\n', '\r'], "⏎")
+        .replace('\t', " ")
 }
 
 fn editor(ctx: &CellCtx<'_>, row_index: usize, column: usize) -> El {
@@ -378,6 +406,14 @@ pub fn classify(value: &CellValue, data_type: &str) -> Option<RichKind> {
     }
 }
 
+/// Whether a text column's value should read as JSON in the cell.
+fn json_text(value: &CellValue) -> Option<&serde_json::Value> {
+    match value {
+        CellValue::Json(value) => Some(value),
+        _ => None,
+    }
+}
+
 fn rich_content(
     ctx: &CellCtx<'_>,
     row_index: usize,
@@ -385,35 +421,40 @@ fn rich_content(
     display: &str,
     is_null: bool,
     selected: bool,
+    value: Option<&CellValue>,
 ) -> El {
     let p = ctx.palette();
     let mono = TextStyle::new(p.px(12.), 400.).mono();
-    let mut line = row().min_w(0.0).items_center().gap(p.px(4.));
+    let mut line = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .shrink()
+        .items_center()
+        .gap(p.px(4.));
     let position = CellPosition {
         row: row_index,
         column,
     };
     let open = ctx.grid.rich_popover == Some(position);
-    let kind = ctx
-        .value(row_index, column)
-        .and_then(|value| classify(value, ctx.data_type(column)));
+    let kind = value.and_then(|value| classify(value, ctx.data_type(column)));
 
     if let Some(kind) = kind {
         match kind {
             RichKind::Json => {
-                if let Some(CellValue::Json(value)) = ctx.value(row_index, column) {
-                    let highlighted = highlight_json(value, JsonLayout::Inline, INLINE_JSON_LIMIT);
-                    line = line.child(
-                        text(highlighted.text)
-                            .font(mono)
-                            .color(p.syntax_keyword)
-                            .truncate(),
-                    );
+                if let Some(json) = value.and_then(json_text) {
+                    line = line.child(json_text_el(json, p));
                 }
             }
             RichKind::Bytes { head, size } => {
                 line = line
-                    .child(text(head).font(mono).color(p.fg).truncate())
+                    .child(
+                        text(head)
+                            .font(mono)
+                            .color(p.fg)
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
+                    )
                     .child(
                         text(size)
                             .font(TextStyle::new(p.px(11.), 400.).mono())
@@ -426,7 +467,9 @@ fn rich_content(
                         text(empty_array_label(&raw))
                             .font(mono)
                             .color(p.fg_muted)
-                            .truncate(),
+                            .truncate()
+                            .shrink()
+                            .min_w(0.0),
                     );
                 } else {
                     let overflow = array_overflow(&values);
@@ -446,7 +489,10 @@ fn rich_content(
                 line = line.child(text("◈").font(mono).color(p.accent)).child(
                     text(label)
                         .font(TextStyle::new(p.px(11.), 400.).mono())
-                        .color(p.fg_secondary),
+                        .color(p.fg_secondary)
+                        .truncate()
+                        .shrink()
+                        .min_w(0.0),
                 );
             }
         }
@@ -468,14 +514,83 @@ fn rich_content(
         return super::rich::attach(ctx, position, line, open);
     }
 
-    let color = if is_null { p.fg_muted } else { p.fg_secondary };
+    // A text column holding JSON reads as JSON, inline and highlighted.
+    if let Some(CellValue::Text(raw)) = value
+        && raw.len() <= JSON_PROBE_LIMIT
+    {
+        let trimmed = raw.trim_start();
+        let looks_json = trimmed.starts_with('{') || trimmed.starts_with('[');
+        if looks_json && let Ok(json) = serde_json::from_str::<serde_json::Value>(raw) {
+            let open_key = ctx.key.to_owned();
+            let mut badge = icon(&EXPAND, p.px(9.))
+                .color(if open { p.accent } else { p.fg_muted })
+                .a11y_hidden()
+                .on_press(move |app: &mut CellarApp| {
+                    if let Some(grid) = grid_mut(app, &open_key) {
+                        grid.rich_popover = Some(position);
+                        grid.date_popover = None;
+                        grid.foreign_key_popover = None;
+                    }
+                });
+            if !open {
+                badge = badge.opacity(if selected { 1.0 } else { 0.55 });
+            }
+            return super::rich::attach(
+                ctx,
+                position,
+                row()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .shrink()
+                    .items_center()
+                    .gap(p.px(4.))
+                    .child(json_text_el(&json, p))
+                    .child(el().grow(1.0))
+                    .child(badge),
+                open,
+            );
+        }
+    }
+
+    let color = match value {
+        Some(CellValue::Bool(true)) => p.insert,
+        Some(CellValue::Bool(false)) => p.prod,
+        _ if is_null => p.fg_muted,
+        _ => p.fg_secondary,
+    };
     let style = if is_null { mono.italic() } else { mono };
-    row().child(text(display.to_owned()).font(style).color(color).truncate())
+    row().grow(1.0).min_w(0.0).shrink().items_center().child(
+        text(inline_control(display.to_owned()))
+            .font(style)
+            .color(color)
+            .truncate()
+            .shrink()
+            .min_w(0.0),
+    )
+}
+
+/// One line of highlighted JSON, elided as a whole so the tokens stay aligned.
+fn json_text_el(value: &serde_json::Value, p: &CellarPalette) -> El {
+    let highlighted = highlight_json(value, JsonLayout::Inline, INLINE_JSON_LIMIT);
+    let spans = highlighted
+        .spans
+        .iter()
+        .map(|(range, token)| Span::new(range.start, range.end).color(json_color(*token, p)))
+        .collect::<Vec<_>>();
+    text(highlighted.text)
+        .font(TextStyle::new(p.px(12.), 400.).mono())
+        .color(p.fg_secondary)
+        .spans(spans)
+        .nowrap()
+        .truncate()
+        .shrink()
+        .min_w(0.0)
 }
 
 fn array_chip(value: &str, p: &CellarPalette) -> El {
     row()
         .max_w(p.px(140.))
+        .shrink()
         .px(p.px(4.))
         .radius(p.px(3.))
         .border(1.0, p.border_divider)
@@ -484,6 +599,7 @@ fn array_chip(value: &str, p: &CellarPalette) -> El {
             text(value.to_owned())
                 .font(TextStyle::new(p.px(11.), 400.).mono())
                 .color(p.fg_secondary)
-                .truncate(),
+                .truncate()
+                .min_w(0.0),
         )
 }

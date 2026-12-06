@@ -29,31 +29,57 @@ pub(super) fn message_bubble(
     k: &Kit,
 ) -> El {
     let is_user = message.role == AiRole::User;
+    if is_user {
+        return row()
+            .key(format!("ai-message-{index}"))
+            .w_full()
+            .justify_end()
+            .child(
+                rune::col()
+                    .w_full()
+                    .gap(p.px(3.))
+                    .padding(p.px(10.))
+                    .radius(p.px(10.))
+                    .border(1.0, if message.error { p.prod } else { p.border })
+                    .fill(p.panel_raised)
+                    .child(
+                        row()
+                            .items_center()
+                            .gap(p.px(4.))
+                            .child(
+                                icon(&USER, p.px(10.))
+                                    .color(if message.error { p.prod } else { p.fg_muted })
+                                    .a11y_hidden(),
+                            )
+                            .child(
+                                text("You")
+                                    .font(TextStyle::new(p.px(10.), 600.))
+                                    .color(if message.error { p.prod } else { p.fg_muted }),
+                            ),
+                    )
+                    .child(
+                        text(message.content.clone())
+                            .font(TextStyle::new(p.px(12.), 400.))
+                            .color(if message.error { p.prod } else { p.fg })
+                            .wrap(),
+                    ),
+            );
+    }
     let bubble = rune::col()
         .key(format!("ai-message-{index}"))
         .w_full()
-        .gap(p.px(4.))
-        .padding(p.px(8.))
-        .radius(p.px(6.))
-        .border(1.0, if message.error { p.prod } else { p.border })
-        .fill(if is_user { p.panel_muted } else { p.panel })
+        .gap(p.px(6.))
         .child(
             row()
                 .items_center()
                 .gap(p.px(4.))
                 .child(
-                    icon(if is_user { &USER } else { &BOT }, p.px(10.))
-                        .color(if message.error {
-                            p.prod
-                        } else if is_user {
-                            p.fg_muted
-                        } else {
-                            p.accent
-                        })
+                    icon(&BOT, p.px(10.))
+                        .color(if message.error { p.prod } else { p.accent })
                         .a11y_hidden(),
                 )
                 .child(
-                    text(if is_user { "You" } else { "Cellar" })
+                    text("Cellar")
                         .font(TextStyle::new(p.px(10.), 600.))
                         .color(if message.error { p.prod } else { p.fg_muted }),
                 )
@@ -72,12 +98,20 @@ pub(super) fn message_bubble(
     if message.content.trim().is_empty() {
         return bubble;
     }
-    if is_user {
+    if message.error {
         return bubble.child(
-            text(message.content.clone())
-                .font(TextStyle::new(p.px(12.), 400.))
-                .color(if message.error { p.prod } else { p.fg })
-                .wrap(),
+            row()
+                .w_full()
+                .padding(p.px(10.))
+                .radius(p.px(6.))
+                .border(1.0, p.prod)
+                .fill(p.delete_soft)
+                .child(
+                    text(message.content.clone())
+                        .font(TextStyle::new(p.px(11.5), 400.).mono())
+                        .color(p.prod)
+                        .wrap(),
+                ),
         );
     }
     let mut segments = rune::col().w_full().gap(p.px(6.));
@@ -186,11 +220,13 @@ fn card_action(
     row()
         .key(key)
         .h(p.px(20.))
-        .px(p.px(5.))
+        .px(p.px(6.))
         .center()
         .gap(p.px(4.))
         .radius(p.px(4.))
-        .hover_fill(p.inset)
+        .border(1.0, if label == "Run" { p.accent } else { p.border })
+        .fill(p.panel)
+        .hover_fill(p.menu_hover)
         .child(icon(glyph, p.px(10.)).color(p.fg_muted).a11y_hidden())
         .child(
             text(label)
@@ -313,7 +349,7 @@ fn run_sql(app: &mut CellarApp, sql: &str) {
 mod tests {
     use super::{Segment, can_run_from_ai, parse_segments};
     use crate::state::CellarApp;
-    use crate::workspaces::ai_panel::context_tables as context_of;
+    use crate::workspaces::ai_context_view::context_tables as context_of;
 
     #[test]
     fn replies_split_into_prose_and_fenced_code() {

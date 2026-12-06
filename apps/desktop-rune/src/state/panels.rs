@@ -152,6 +152,9 @@ pub struct AiDrawerUiState {
     pub error: Option<String>,
     pub context_chips: Vec<String>,
     pub context_preview: String,
+    /// Digest of the model inputs `context_preview` was built from, so `poll`
+    /// only rebuilds the context when the active tab or schema actually moved.
+    pub context_signature: Option<u64>,
     pub allow_writes: bool,
     pub generation: u64,
     /// Injection point index while a streamed reply is being appended.
@@ -174,6 +177,7 @@ impl AiDrawerUiState {
             error: None,
             context_chips: Vec::new(),
             context_preview: String::new(),
+            context_signature: None,
             allow_writes: false,
             generation: 0,
             streaming_message: None,
@@ -185,6 +189,7 @@ impl AiDrawerUiState {
         self.streaming = false;
         self.streaming_message = None;
         self.error = None;
+        // The context stays: it describes the tab, not the transcript.
     }
 }
 

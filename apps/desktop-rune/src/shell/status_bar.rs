@@ -21,10 +21,21 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
         .items_center()
         .gap(p.px(12.))
         .child(
-            el().size(p.px(6.), p.px(6.))
-                .radius(p.px(3.))
-                .fill(if connected { p.insert } else { p.fg_disabled })
-                .label("connection state"),
+            row()
+                .size(p.px(10.), p.px(10.))
+                .center()
+                .radius(p.px(5.))
+                .fill(if connected {
+                    p.insert.alpha(0.18)
+                } else {
+                    rune::Color::TRANSPARENT
+                })
+                .child(
+                    el().size(p.px(6.), p.px(6.))
+                        .radius(p.px(3.))
+                        .fill(if connected { p.insert } else { p.fg_disabled })
+                        .label("connection state"),
+                ),
         )
         .child(
             text(connection_label(
@@ -41,7 +52,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
                 .unwrap_or(p.fg_secondary);
         left = left.child(muted_dot(p)).child(
             text(status::engine_label(config))
-                .font(TextStyle::new(p.px(11.), 600.))
+                .font(TextStyle::new(p.px(10.5), 600.))
                 .color(engine_color),
         );
         if let Some(info) = app.driver_infos.get(&config.id) {
@@ -96,6 +107,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
                 .gap(p.px(4.))
                 .radius(p.px(3.))
                 .fill(p.update_soft)
+                .border(1.0, p.warn.alpha(0.35))
                 .cursor(rune::Cursor::Pointer)
                 .help("Review and commit pending edits")
                 .on_press(|app: &mut CellarApp| app.review_pending_changes())
@@ -110,7 +122,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
     let tabs = app.model.tabs().len();
     if tabs > 0 {
         right = right.child(
-            text(format!("{tabs} tabs"))
+            text(format!("{tabs} {}", if tabs == 1 { "tab" } else { "tabs" }))
                 .font(TextStyle::new(p.px(11.), 400.))
                 .color(p.fg_muted),
         );
@@ -123,6 +135,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
         .justify_between()
         .px(p.px(10.))
         .fill(p.panel)
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
         .child(left)
         .child(right)
 }

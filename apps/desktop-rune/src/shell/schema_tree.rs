@@ -7,10 +7,11 @@ use std::rc::Rc;
 use cellar_app_core::model::{ConnectionState, SchemaNode, TabKind, TableTarget};
 use cellar_core::driver::ConnectionConfig;
 use cellar_core::schema::{Table, View};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{Color, El, TextStyle, col, icon, row, text};
 
 use crate::assets::{
-    CHEVRON_DOWN, CHEVRON_RIGHT, DATABASE, EYE, FOLDER, FOLDER_OPEN, SCHEMA, TABLE, TREE,
+    CHEVRON_DOWN, CHEVRON_RIGHT, DATABASE, EYE, FOLDER, FOLDER_OPEN, INDEX, SCHEMA, TABLE, TREE,
+    TYPE_LINK, TYPE_TEXT,
 };
 use crate::state::CellarApp;
 use crate::state::modals;
@@ -53,6 +54,8 @@ enum Kind {
         view: bool,
     },
     Info {
+        icon: &'static rune::Icon,
+        tint: Color,
         label: String,
         meta: String,
         primary: bool,
@@ -87,12 +90,12 @@ pub fn render(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette) -> 
             text(message)
                 .font(TextStyle::new(p.px(11.), 400.))
                 .color(tint)
-                .pl(p.px(24.))
-                .py(p.px(2.)),
+                .pl(p.px(26.))
+                .py(p.px(3.)),
         );
     }
 
-    let rows = collect(app, config);
+    let rows = collect(app, config, p);
     let keys: Rc<Vec<String>> = Rc::new(
         rows.iter()
             .filter_map(|row| row.key.clone())
@@ -104,7 +107,7 @@ pub fn render(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette) -> 
     tree
 }
 
-fn collect(app: &CellarApp, config: &ConnectionConfig) -> Vec<Row> {
+fn collect(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette) -> Vec<Row> {
     let connection_id = config.id.as_str();
     let mut rows = Vec::new();
     for database in app.model.databases(connection_id) {
@@ -194,6 +197,7 @@ fn collect(app: &CellarApp, config: &ConnectionConfig) -> Vec<Row> {
                             database.name.as_str(),
                             &schema.name,
                             table,
+                            p,
                         );
                     }
                 } else {
@@ -205,6 +209,7 @@ fn collect(app: &CellarApp, config: &ConnectionConfig) -> Vec<Row> {
                             database.name.as_str(),
                             &schema.name,
                             view,
+                            p,
                         );
                     }
                 }
@@ -214,6 +219,7 @@ fn collect(app: &CellarApp, config: &ConnectionConfig) -> Vec<Row> {
     rows
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_table(
     app: &CellarApp,
     rows: &mut Vec<Row>,
@@ -221,6 +227,7 @@ fn push_table(
     database: &str,
     schema: &str,
     table: &Table,
+    p: &CellarPalette,
 ) {
     let target = TableTarget {
         connection_id: connection_id.to_owned(),
@@ -249,13 +256,25 @@ fn push_table(
     if !expanded {
         return;
     }
+    let foreign_columns: Vec<&str> = table
+        .foreign_keys
+        .iter()
+        .flat_map(|foreign_key| foreign_key.columns.iter().map(String::as_str))
+        .collect();
     for column in &table.columns {
+        let (path, token) = cellar_app_core::grid::row_format::column_type_icon(
+            &column.data_type,
+            column.is_primary_key,
+            foreign_columns.contains(&column.name.as_str()),
+        );
         rows.push(Row {
             key: None,
             depth: 4.0,
             kind: Kind::Info {
+                icon: crate::assets::icon(path).unwrap_or(&TYPE_TEXT),
+                tint: token_color(token, p),
                 label: column.name.clone(),
-                meta: column.data_type.clone(),
+                meta: column.data_type.to_lowercase(),
                 primary: column.is_primary_key,
             },
         });
@@ -265,6 +284,14 @@ fn push_table(
             key: None,
             depth: 4.0,
             kind: Kind::Info {
+                icon: &INDEX,
+                tint: if index.primary {
+                    p.warn
+                } else if index.unique {
+                    p.accent
+                } else {
+                    p.fg_muted
+                },
                 label: index.name.clone(),
                 meta: if index.primary {
                     "primary key".into()
@@ -282,6 +309,8 @@ fn push_table(
             key: None,
             depth: 4.0,
             kind: Kind::Info {
+                icon: &TYPE_LINK,
+                tint: p.accent,
                 label: foreign_key.name.clone(),
                 meta: format!(
                     "→ {}.{}({})",
@@ -302,6 +331,7 @@ fn push_view(
     database: &str,
     schema: &str,
     view: &View,
+    _p: &CellarPalette,
 ) {
     let target = TableTarget {
         connection_id: connection_id.to_owned(),
@@ -354,25 +384,38 @@ fn render_row(
     keys: Rc<Vec<String>>,
     index: usize,
 ) -> El {
-    let indent = p.px(6. + node_row.depth * 12.);
+    let indent = p.px(14. + node_row.depth * 12.);
 
     match &node_row.kind {
         Kind::Info {
+            icon: glyph,
+            tint,
             label,
             meta,
             primary,
         } => row()
             .w_full()
-            .h(p.px(20.))
+            .h(p.px(22.))
             .pl(indent + p.px(12.))
             .pr(p.px(6.))
             .items_center()
             .gap(p.px(4.))
             .a11y_hidden()
             .child(
+                row()
+                    .size(p.px(12.), p.px(12.))
+                    .shrink_by(0.0)
+                    .center()
+                    .child(icon(glyph, p.px(10.)).color(*tint).a11y_hidden()),
+            )
+            .child(
                 text(label.clone())
                     .font(TextStyle::new(p.px(10.5), 400.).mono())
-                    .color(if *primary { p.fg_secondary } else { p.fg_muted })
+                    .color(if *primary {
+                        p.fg_secondary
+                    } else {
+                        p.fg_tertiary
+                    })
                     .truncate()
                     .min_w(0.0)
                     .grow(1.0),
@@ -380,7 +423,8 @@ fn render_row(
             .child(
                 text(meta.clone())
                     .font(TextStyle::new(p.px(10.), 400.).mono())
-                    .color(p.fg_disabled),
+                    .color(p.fg_muted)
+                    .shrink_by(0.0),
             ),
         Kind::Database {
             node,
@@ -399,7 +443,11 @@ fn render_row(
             };
             let mut element = tree_row(p, indent, node_row, index)
                 .child(twisty(app, *expanded, true))
-                .child(icon(&DATABASE, p.px(12.)).color(p.fg_muted).a11y_hidden())
+                .child(
+                    icon(&DATABASE, p.px(12.))
+                        .color(p.fg_tertiary)
+                        .a11y_hidden(),
+                )
                 .child(
                     text(database.clone())
                         .font(TextStyle::new(p.px(11.5), 500.))
@@ -426,7 +474,7 @@ fn render_row(
                                 commands::open_schema_visibility(app, &connection_id, &database);
                             }
                         })
-                        .child(icon(&EYE, p.px(11.)).color(p.fg_muted).a11y_hidden()),
+                        .child(icon(&EYE, p.px(11.)).color(p.fg_tertiary).a11y_hidden()),
                 );
             }
             wire(element, node.clone(), None, *expanded, keys, index).on_secondary_press({
@@ -454,7 +502,7 @@ fn render_row(
         } => {
             let element = tree_row(p, indent, node_row, index)
                 .child(twisty(app, *expanded, true))
-                .child(icon(&SCHEMA, p.px(12.)).color(p.fg_muted).a11y_hidden())
+                .child(icon(&SCHEMA, p.px(12.)).color(p.fg_tertiary).a11y_hidden())
                 .child(
                     text(schema.clone())
                         .font(TextStyle::new(p.px(11.5), 400.))
@@ -489,7 +537,7 @@ fn render_row(
                 .child(twisty(app, *expanded, true))
                 .child(
                     icon(if *expanded { &FOLDER_OPEN } else { &FOLDER }, p.px(12.))
-                        .color(p.fg_muted)
+                        .color(p.fg_tertiary)
                         .a11y_hidden(),
                 )
                 .child(
@@ -516,7 +564,7 @@ fn render_row(
                 .child(twisty(app, *expanded, false))
                 .child(
                     icon(if *view { &TREE } else { &TABLE }, p.px(11.))
-                        .color(if *active { p.accent } else { p.fg_muted })
+                        .color(if *active { p.accent } else { p.fg_secondary })
                         .a11y_hidden(),
                 )
                 .child(
@@ -534,7 +582,7 @@ fn render_row(
                 element = element.child(pill(p, format!("fk·{foreign_keys}")));
             }
             if *active {
-                element = element.fill(p.accent_soft);
+                element = element.fill(p.accent_soft).hover_fill(p.accent_soft);
             }
             let wire_node = node.clone();
             wire(
@@ -586,7 +634,7 @@ fn tree_row(p: &CellarPalette, indent: f32, node_row: &Row, index: usize) -> El 
 /// truncates instead.
 fn meta(p: &CellarPalette, label: impl Into<String>) -> El {
     text(label.into())
-        .font(TextStyle::new(p.px(10.), 500.))
+        .font(TextStyle::new(p.px(10.5), 500.))
         .color(p.fg_muted)
         .pr(p.px(4.))
         .shrink_by(0.0)
@@ -594,7 +642,7 @@ fn meta(p: &CellarPalette, label: impl Into<String>) -> El {
 
 fn pill(p: &CellarPalette, label: impl Into<String>) -> El {
     row()
-        .h(p.px(13.))
+        .h(p.px(14.))
         .px(p.px(4.))
         .center()
         .radius(p.px(3.))
@@ -602,9 +650,35 @@ fn pill(p: &CellarPalette, label: impl Into<String>) -> El {
         .shrink_by(0.0)
         .child(
             text(label.into())
-                .font(TextStyle::new(p.px(9.5), 400.))
-                .color(p.fg_muted),
+                .font(TextStyle::new(p.px(10.), 400.))
+                .color(p.fg_secondary),
         )
+}
+
+/// Maps the shared grid colour tokens onto the shell palette so a column's
+/// glyph in the tree matches its header in the grid.
+fn token_color(token: cellar_app_core::grid::ColorToken, p: &CellarPalette) -> Color {
+    use cellar_app_core::grid::ColorToken as T;
+    match token {
+        T::Panel => p.panel,
+        T::PanelMuted => p.panel_muted,
+        T::PanelRaised => p.panel_raised,
+        T::Fg => p.fg,
+        T::FgSecondary => p.fg_secondary,
+        T::FgMuted => p.fg_muted,
+        T::Accent => p.accent,
+        T::AccentSoft => p.accent_soft,
+        T::AccentFg => p.accent_fg,
+        T::Insert => p.insert,
+        T::InsertSoft => p.insert_soft,
+        T::UpdateSoft => p.update_soft,
+        T::DeleteSoft => p.delete_soft,
+        T::Prod => p.prod,
+        T::Warn => p.warn,
+        T::WarnSoft => p.warn_soft,
+        T::GridLine => p.grid_line,
+        T::BorderDivider => p.border_divider,
+    }
 }
 
 /// Click-to-toggle and the arrow/activate keys for one tree node.

@@ -458,9 +458,12 @@ fn the_review_lists_the_change_counts_and_the_generated_sql() {
     assert!(runtime.find("commit-sql").is_some());
     assert!(runtime.find("commit-accept").is_some());
     let labels = texts(&runtime);
-    assert!(labels.iter().any(|text| text == "+0 insert"), "{labels:?}");
-    assert!(labels.iter().any(|text| text == "~1 update"), "{labels:?}");
-    assert!(labels.iter().any(|text| text == "-0 delete"), "{labels:?}");
+    // The summary band is a count and a noun per row change, as GPUI draws it.
+    assert!(labels.iter().any(|text| text == "0"), "{labels:?}");
+    assert!(labels.iter().any(|text| text == "inserts"), "{labels:?}");
+    assert!(labels.iter().any(|text| text == "1"), "{labels:?}");
+    assert!(labels.iter().any(|text| text == "update"), "{labels:?}");
+    assert!(labels.iter().any(|text| text == "deletes"), "{labels:?}");
     // Keywords are coloured, so the preview is split into runs.
     assert!(labels.iter().any(|text| text == "BEGIN"));
     assert!(labels.iter().any(|text| text == "UPDATE"));

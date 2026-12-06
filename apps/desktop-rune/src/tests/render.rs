@@ -57,11 +57,11 @@ fn a_table_tab_renders_the_grid_and_footer() {
     let runtime = render(app);
     for key in [
         "table-workspace",
-        "table-toolbar",
         "table-filter-bar",
         "data-grid",
         "data-grid-header",
         "table-footer",
+        "grid-export",
     ] {
         assert!(runtime.find(key).is_some(), "missing {key}");
     }

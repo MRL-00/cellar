@@ -7,6 +7,7 @@
 
 mod ai;
 mod apply;
+mod apply_ai;
 mod commit;
 mod connections;
 mod files;
@@ -205,7 +206,7 @@ pub enum AppEvent {
 /// Drain queued completions into the app. Called at the start of every frame.
 ///
 /// Returns `true` when anything changed, which Rune turns into a recommit.
-pub fn poll(app: &mut App, _now: f64, tx: &mut rune::Tx) -> bool {
+pub fn poll(app: &mut App, now: f64, tx: &mut rune::Tx) -> bool {
     let mut changed = app.sync_appearance();
     let mut batch = Vec::new();
     while let Ok(event) = app.event_rx.try_recv() {
@@ -218,6 +219,12 @@ pub fn poll(app: &mut App, _now: f64, tx: &mut rune::Tx) -> bool {
     for event in batch {
         changed |= apply::apply(app, event);
     }
+    // State that follows the model rather than an event: the AI drawer's
+    // schema context and the Structure summary track the active tab, a late
+    // schema load, and a reconnect. Both are cheap no-ops when nothing moved.
+    changed |= app.refresh_ai_context();
+    changed |= app.sync_structure_info();
+    changed |= app.tick_quick_filters(now, tx);
     if saturated {
         // Work is still queued; ask for another frame so it never waits on input.
         tx.request_poll();

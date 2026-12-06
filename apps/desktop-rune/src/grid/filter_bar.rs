@@ -1,18 +1,18 @@
-//! The 36 px filter bar: quick filter, active filter chips, the inline filter
-//! composer, sort controls, and saved filter presets.
+//! The 36 pt filter bar: quick filter, active filter chips, the inline filter
+//! composer, sort controls, and saved filter presets — the GPUI layout, with
+//! every control a visibly bordered field rather than a flat box.
 
 use cellar_app_core::domain::table_helpers::{
     TableFilterState, active_filter_preset, is_text_type, operator_label,
 };
 use cellar_core::query::{SortDirection, TableFilterClause};
-use rune::{El, TextEdit, TextStyle, el, icon, row, text};
-use rune_kit::Kit;
+use rune::{Cursor, El, TextEdit, TextStyle, el, icon, row, text};
+use rune_kit::{Kit, TextInput};
 
-use crate::assets::{BOOKMARK, CHEVRON_DOWN, CLOSE, FILTER, REFRESH, SORT_ASC, SORT_DESC};
+use crate::assets::{BOOKMARK, CHEVRON_DOWN, CLOSE, FILTER, REFRESH, SEARCH, SORT_ASC, SORT_DESC};
 use crate::state::CellarApp;
 use crate::state::workspace_ui::{TableGridState, tab_key};
 use crate::theme::CellarPalette;
-use crate::widgets;
 
 use super::filter_menus;
 use super::util::column_id;
@@ -35,8 +35,8 @@ pub fn filter_bar(
     layer: &mut Vec<El>,
 ) -> El {
     let k = &app.theme.kit;
-    let table = app.model.table_page(tab_id);
-    let row_count = table.map_or(grid.rows.len() as u32, |page| page.rows);
+    let page = app.model.table_page(tab_id);
+    let row_count = page.map_or(grid.rows.len() as u32, |page| page.rows);
     let sort = grid.sort.clone();
     let quick_active = grid.quick_filter_pending || !grid.quick_filter.text.trim().is_empty();
     let total_active = grid.filters.len() + usize::from(quick_active);
@@ -44,38 +44,37 @@ pub fn filter_bar(
         .key("table-filter-bar")
         .w_full()
         .h(p.px(BAR_HEIGHT))
+        .shrink()
         .items_center()
         .gap(p.px(8.))
         .px(p.px(10.))
         .fill(p.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.grid_line)
         .child(
             row()
                 .items_center()
                 .gap(p.px(6.))
                 .pr(p.px(8.))
-                .border(1.0, p.border)
+                .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
                 .child(refresh_button(tab_id, p))
                 .child(
-                    field(p, false).w(p.px(180.)).px(p.px(6.)).child(
-                        widgets::compact_input(&grid.quick_filter, "Quick filter", p)
-                            .on_edit(move |app: &mut CellarApp| {
-                                &mut app.table_grid_mut(tab_id).quick_filter
-                            })
-                            .on_submit(move |app: &mut CellarApp, _tx| {
-                                app.table_grid_mut(tab_id).quick_filter_pending = true;
-                                filter_menus::reload_from_start(app, tab_id);
-                            })
-                            .build(k)
-                            .key("table-quick-filter")
-                            .grow(1.0),
-                    ),
+                    field(p)
+                        .w(p.px(180.))
+                        .px(p.px(6.))
+                        .gap(p.px(4.))
+                        .child(search_icon(p))
+                        .child(
+                            quick_filter_input(grid, tab_id, p)
+                                .build(k)
+                                .key("table-quick-filter"),
+                        ),
                 )
-                .child(quick_column_control(app, grid, tab_id, p, k))
+                .child(quick_column_control(grid, tab_id, p))
                 .children(quick_active.then(|| {
                     row()
                         .key("quick-clear")
-                        .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                         .center()
+                        .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                         .radius(p.px(4.))
                         .hover_fill(p.menu_hover)
                         .on_press(move |app: &mut CellarApp| {
@@ -85,21 +84,12 @@ pub fn filter_bar(
                             filter_menus::reload_from_start(app, tab_id);
                         })
                         .child(icon(&CLOSE, p.px(10.)).color(p.fg_muted).a11y_hidden())
-                }))
-                .child(
-                    row()
-                        .key("table-refresh")
-                        .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
-                        .center()
-                        .radius(p.px(4.))
-                        .hover_fill(p.menu_hover)
-                        .on_press(move |app: &mut CellarApp| app.spawn_reload_table(tab_id))
-                        .child(icon(&REFRESH, p.px(11.)).color(p.fg_muted).a11y_hidden()),
-                ),
+                })),
         )
         .child(
             row()
                 .h(p.px(FIELD_HEIGHT))
+                .shrink()
                 .items_center()
                 .gap(p.px(4.))
                 .child(icon(&FILTER, p.px(11.)).color(p.accent).a11y_hidden())
@@ -109,18 +99,19 @@ pub fn filter_bar(
                         .color(p.fg_secondary),
                 )
                 .children((total_active > 0).then(|| {
-                    field(p, false).px(p.px(5.)).child(
+                    field(p).px(p.px(5.)).child(
                         text(format!("{total_active} active"))
                             .font(TextStyle::new(p.px(11.), 400.))
                             .color(p.fg_muted),
                     )
                 })),
         )
-        .child(chips(app, grid, tab_id, p, k))
+        .child(chips(grid, tab_id, p))
         .children((grid.filters.len() > 1).then(|| {
-            field(p, false)
+            field(p)
                 .key("filter-clear")
-                .cursor(rune::Cursor::Pointer)
+                .cursor(Cursor::Pointer)
+                .hover_fill(p.panel_raised)
                 .on_press(move |app: &mut CellarApp| {
                     app.table_grid_mut(tab_id).filters.clear();
                     filter_menus::reload_from_start(app, tab_id);
@@ -131,12 +122,13 @@ pub fn filter_bar(
                         .color(p.fg_muted),
                 )
         }))
-        .child(sort_controls(app, grid, tab_id, sort, p, k))
-        .child(preset_control(app, grid, tab_id, p, k))
+        .child(sort_controls(tab_id, sort, p))
+        .child(preset_control(grid, tab_id, p, k))
         .child(el().grow(1.0))
         .child(
             row()
                 .h(p.px(FIELD_HEIGHT))
+                .shrink()
                 .items_center()
                 .gap(p.px(4.))
                 .child(
@@ -161,39 +153,77 @@ pub fn filter_bar(
     bar
 }
 
-fn field(p: &CellarPalette, active: bool) -> El {
+/// A bordered field: the visible inset box every control in the bar sits in.
+fn field(p: &CellarPalette) -> El {
     row()
         .h(p.px(FIELD_HEIGHT))
+        .shrink()
         .items_center()
         .radius(p.px(4.))
-        .border(1.0, if active { p.accent } else { p.border })
+        .border(1.0, p.border_strong)
         .fill(p.inset)
         .px(p.px(7.))
 }
 
+/// A chip: the same field, tinted with the accent while a filter is active.
+fn active_field(p: &CellarPalette) -> El {
+    field(p)
+        .border(1.0, crate::theme::opaque_over(p.inset, p.accent))
+        .fill(crate::theme::opaque_over(p.inset, p.accent_soft))
+}
+
+fn search_icon(p: &CellarPalette) -> El {
+    icon(&SEARCH, p.px(11.)).color(p.fg_muted).a11y_hidden()
+}
+
+/// A plain text field for sitting inside a [`field`] box.
+fn bar_input(edit: &TextEdit, placeholder: &'static str, p: &CellarPalette) -> TextInput {
+    TextInput::new(edit)
+        .plain()
+        .placeholder(placeholder)
+        .width(None)
+        .height(p.px(18.))
+        .text_style(TextStyle::new(p.px(12.), 400.))
+        .selection_color(p.selection)
+}
+
+fn quick_filter_input(grid: &TableGridState, tab_id: u64, p: &CellarPalette) -> TextInput {
+    bar_input(&grid.quick_filter, "Quick filter…", p)
+        .on_edit(move |app: &mut CellarApp| &mut app.table_grid_mut(tab_id).quick_filter)
+        .on_submit(move |app: &mut CellarApp, _tx| {
+            app.table_grid_mut(tab_id).quick_filter_pending = true;
+            filter_menus::reload_from_start(app, tab_id);
+        })
+}
+
 fn refresh_button(tab_id: u64, p: &CellarPalette) -> El {
-    let _ = tab_id;
     row()
-        .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
+        .key("table-refresh")
         .center()
+        .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
         .radius(p.px(4.))
         .hover_fill(p.panel_raised)
+        .on_press(move |app: &mut CellarApp| app.spawn_reload_table(tab_id))
         .child(icon(&REFRESH, p.px(11.)).color(p.fg_muted).a11y_hidden())
 }
 
-fn chips(_app: &CellarApp, grid: &TableGridState, tab_id: u64, p: &CellarPalette, k: &Kit) -> El {
-    let _ = k;
-    let mut chips = row().grow(1.0).min_w(0.0).items_center().gap(p.px(6.));
+fn chips(grid: &TableGridState, tab_id: u64, p: &CellarPalette) -> El {
+    let mut chips = row()
+        .grow(1.0)
+        .min_w(0.0)
+        .shrink()
+        .items_center()
+        .gap(p.px(6.))
+        .clip_soft(0.0);
     for (index, filter) in grid.filters.iter().enumerate() {
         let summary = filter_summary(filter);
         let remove_tab = tab_id;
         let edit_tab = tab_id;
         chips = chips.child(
-            field(p, true)
+            active_field(p)
                 .shrink()
                 .max_w(p.px(360.))
                 .gap(p.px(4.))
-                .fill(p.accent_soft)
                 .child(
                     row()
                         .key(format!("filter-chip-{index}"))
@@ -207,14 +237,15 @@ fn chips(_app: &CellarApp, grid: &TableGridState, tab_id: u64, p: &CellarPalette
                             text(summary)
                                 .font(TextStyle::new(p.px(11.5), 400.).mono())
                                 .color(p.fg)
-                                .truncate(),
+                                .truncate()
+                                .min_w(0.0),
                         ),
                 )
                 .child(
                     row()
                         .key(format!("filter-remove-{index}"))
-                        .size(p.px(14.), p.px(14.))
                         .center()
+                        .size(p.px(14.), p.px(14.))
                         .radius(p.px(2.))
                         .hover_fill(p.menu_hover)
                         .on_press(move |app: &mut CellarApp| {
@@ -265,17 +296,18 @@ fn composer(
             .key("filter-composer")
             .w_full()
             .h(p.px(BAR_HEIGHT))
+            .shrink()
             .items_center()
             .gap(p.px(4.))
             .px(p.px(10.))
             .fill(p.panel)
-            .border(1.0, p.border_divider)
+            .border_sides([1.0, 0.0, 0.0, 0.0], p.border_divider)
             .child(
-                field(p, false)
+                field(p)
                     .key(FILTER_COLUMN_TRIGGER)
                     .max_w(p.px(150.))
                     .gap(p.px(4.))
-                    .cursor(rune::Cursor::Pointer)
+                    .cursor(Cursor::Pointer)
                     .on_press(move |app: &mut CellarApp| {
                         let grid = app.table_grid_mut(tab_id);
                         grid.filter_column_menu_open = !grid.filter_column_menu_open;
@@ -296,10 +328,10 @@ fn composer(
                     ),
             )
             .child(
-                field(p, false)
+                field(p)
                     .key("filter-operator")
                     .max_w(p.px(110.))
-                    .cursor(rune::Cursor::Pointer)
+                    .cursor(Cursor::Pointer)
                     .on_press(move |app: &mut CellarApp| filter_menus::cycle_operator(app, tab_id))
                     .child(
                         text(operator_label(grid.filter_operator))
@@ -308,8 +340,8 @@ fn composer(
                     ),
             )
             .child(
-                field(p, false).w(p.px(140.)).px(p.px(6.)).child(
-                    widgets::compact_input(&grid.filter_value, "Filter value", p)
+                field(p).w(p.px(160.)).px(p.px(6.)).gap(p.px(4.)).child(
+                    bar_input(&grid.filter_value, "Filter value", p)
                         .on_edit(move |app: &mut CellarApp| {
                             &mut app.table_grid_mut(tab_id).filter_value
                         })
@@ -317,19 +349,19 @@ fn composer(
                             filter_menus::apply_filter(app, tab_id)
                         })
                         .build(k)
-                        .key("filter-value")
-                        .grow(1.0),
+                        .key("filter-value"),
                 ),
             )
             .child(
                 row()
                     .key("filter-apply")
                     .h(p.px(20.))
+                    .shrink()
+                    .items_center()
                     .px(p.px(8.))
-                    .center()
                     .radius(p.px(4.))
                     .fill(p.accent)
-                    .cursor(rune::Cursor::Pointer)
+                    .cursor(Cursor::Pointer)
                     .on_press(move |app: &mut CellarApp| filter_menus::apply_filter(app, tab_id))
                     .child(
                         text("apply")
@@ -341,8 +373,8 @@ fn composer(
             .child(
                 row()
                     .key("filter-cancel")
-                    .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                     .center()
+                    .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                     .radius(p.px(4.))
                     .hover_fill(p.menu_hover)
                     .on_press(move |app: &mut CellarApp| {
@@ -354,24 +386,21 @@ fn composer(
 }
 
 fn sort_controls(
-    _app: &CellarApp,
-    _grid: &TableGridState,
     tab_id: u64,
     sort: Option<cellar_core::query::TableSortClause>,
     p: &CellarPalette,
-    k: &Kit,
 ) -> El {
-    let _ = k;
     let descending = matches!(
         sort.as_ref().map(|sort| sort.direction),
         Some(SortDirection::Desc)
     );
     row()
         .h(p.px(FIELD_HEIGHT))
+        .shrink()
         .items_center()
         .gap(p.px(6.))
         .pl(p.px(8.))
-        .border(1.0, p.border)
+        .border_sides([0.0, 0.0, 0.0, 1.0], p.border)
         .child(
             row()
                 .items_center()
@@ -387,12 +416,12 @@ fn sort_controls(
                 ),
         )
         .child(
-            field(p, false)
+            field(p)
                 .key(SORT_COLUMN_TRIGGER)
                 .max_w(p.px(150.))
                 .min_w(p.px(42.))
                 .gap(p.px(4.))
-                .cursor(rune::Cursor::Pointer)
+                .cursor(Cursor::Pointer)
                 .on_press(move |app: &mut CellarApp| {
                     let grid = app.table_grid_mut(tab_id);
                     grid.sort_column_menu_open = !grid.sort_column_menu_open;
@@ -422,9 +451,9 @@ fn sort_controls(
                 SortDirection::Desc => SortDirection::Asc,
             };
             let column = sort.column.clone();
-            field(p, false)
+            field(p)
                 .key("sort-direction")
-                .cursor(rune::Cursor::Pointer)
+                .cursor(Cursor::Pointer)
                 .on_press(move |app: &mut CellarApp| {
                     let index = app
                         .table_grid_mut(tab_id)
@@ -445,14 +474,7 @@ fn sort_controls(
         }))
 }
 
-fn quick_column_control(
-    _app: &CellarApp,
-    grid: &TableGridState,
-    tab_id: u64,
-    p: &CellarPalette,
-    k: &Kit,
-) -> El {
-    let _ = k;
+fn quick_column_control(grid: &TableGridState, tab_id: u64, p: &CellarPalette) -> El {
     let column = grid
         .columns
         .get(grid.quick_filter_column)
@@ -466,11 +488,11 @@ fn quick_column_control(
         return el();
     };
     let name = column.name.clone();
-    field(p, false)
+    field(p)
         .key(QUICK_COLUMN_TRIGGER)
         .max_w(p.px(140.))
         .gap(p.px(4.))
-        .cursor(rune::Cursor::Pointer)
+        .cursor(Cursor::Pointer)
         .on_press(move |app: &mut CellarApp| {
             let grid = app.table_grid_mut(tab_id);
             grid.quick_column_menu_open = !grid.quick_column_menu_open;
@@ -491,13 +513,7 @@ fn quick_column_control(
         )
 }
 
-fn preset_control(
-    _app: &CellarApp,
-    grid: &TableGridState,
-    tab_id: u64,
-    p: &CellarPalette,
-    k: &Kit,
-) -> El {
+fn preset_control(grid: &TableGridState, tab_id: u64, p: &CellarPalette, k: &Kit) -> El {
     let active = active_filter_preset(
         &grid.presets,
         &TableFilterState {
@@ -509,15 +525,16 @@ fn preset_control(
     );
     let mut control = row()
         .h(p.px(FIELD_HEIGHT))
+        .shrink()
         .items_center()
         .gap(p.px(6.))
         .pl(p.px(8.))
-        .border(1.0, p.border);
+        .border_sides([0.0, 0.0, 0.0, 1.0], p.border);
     if let Some(draft) = grid.preset_draft_name.as_ref() {
         control = control
             .child(
-                field(p, false).w(p.px(132.)).px(p.px(6.)).child(
-                    widgets::compact_input(draft, "Preset name", p)
+                field(p).w(p.px(132.)).px(p.px(6.)).child(
+                    bar_input(draft, "Preset name", p)
                         .on_edit(move |app: &mut CellarApp| {
                             app.table_grid_mut(tab_id)
                                 .preset_draft_name
@@ -528,14 +545,13 @@ fn preset_control(
                             filter_menus::commit_preset(app, tab_id)
                         })
                         .build(k)
-                        .key("preset-name")
-                        .grow(1.0),
+                        .key("preset-name"),
                 ),
             )
             .child(
-                field(p, true)
+                field(p)
                     .key("preset-save")
-                    .cursor(rune::Cursor::Pointer)
+                    .cursor(Cursor::Pointer)
                     .fill(p.accent)
                     .border(1.0, p.accent)
                     .on_press(move |app: &mut CellarApp| filter_menus::commit_preset(app, tab_id))
@@ -548,8 +564,8 @@ fn preset_control(
             .child(
                 row()
                     .key("preset-cancel")
-                    .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                     .center()
+                    .size(p.px(FIELD_HEIGHT), p.px(FIELD_HEIGHT))
                     .on_press(move |app: &mut CellarApp| {
                         app.table_grid_mut(tab_id).preset_draft_name = None;
                     })
@@ -560,11 +576,11 @@ fn preset_control(
     let label = active.unwrap_or_else(|| "Presets".into());
     let is_active = !grid.presets.is_empty() && label != "Presets";
     control.child(
-        field(p, is_active)
+        field(p)
             .key(PRESET_TRIGGER)
             .max_w(p.px(190.))
             .gap(p.px(5.))
-            .cursor(rune::Cursor::Pointer)
+            .cursor(Cursor::Pointer)
             .on_press(move |app: &mut CellarApp| {
                 let grid = app.table_grid_mut(tab_id);
                 grid.preset_menu_open = !grid.preset_menu_open;

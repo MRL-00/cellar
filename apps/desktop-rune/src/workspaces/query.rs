@@ -11,7 +11,7 @@ use rune_kit::{CodeEditor, Kit};
 use super::{
     dialect_label, hairline, keycap, pill, placeholder, query_completion, query_toolbar, view_state,
 };
-use crate::assets::{BOT, CHEVRON_DOWN, CHEVRON_RIGHT, TRIANGLE_ALERT};
+use crate::assets::{BOT, CHEVRON_DOWN, CHEVRON_RIGHT, TABLE, TRIANGLE_ALERT};
 use crate::state::CellarApp;
 use crate::state::workspace_ui::{QueryEditorState, tab_key};
 use crate::theme::CellarPalette;
@@ -309,10 +309,12 @@ impl QueryView<'_> {
         let count = self.editor.parameters.len();
         let mut header = row()
             .key("query-parameters-header")
-            .h(p.px(22.))
+            .h(p.px(24.))
             .items_center()
             .gap(p.px(6.))
             .px(p.px(8.))
+            .fill(p.panel_muted)
+            .border(1.0, p.border_divider)
             .hover_fill(p.menu_hover)
             .on_press(|_app: &mut CellarApp| toggle_parameters())
             .child(
@@ -349,6 +351,7 @@ impl QueryView<'_> {
             .key("query-parameters")
             .w_full()
             .fill(p.panel)
+            .border(1.0, p.border_divider)
             .child(header);
         if open {
             let mut inputs = row()
@@ -442,34 +445,44 @@ impl QueryView<'_> {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .gap(p.px(4.))
             .padding(p.px(6.))
-            .fill(p.inset)
-            .child(rune::col().w_full().grow(1.0).min_h(0.0).child(editor))
+            .fill(p.bg)
             .child(
-                row()
-                    .key("query-ai-strip")
+                rune::col()
+                    .key("query-editor-box")
                     .w_full()
-                    .h(p.px(24.))
-                    .items_center()
-                    .gap(p.px(6.))
-                    .px(p.px(8.))
+                    .grow(1.0)
+                    .min_h(0.0)
                     .radius(p.px(4.))
-                    .border(1.0, p.border)
-                    .fill(p.panel_muted)
-                    .hover_fill(p.menu_hover)
-                    .on_press(|app: &mut CellarApp| {
-                        app.panels.ai_panel_open = true;
-                    })
-                    .child(icon(&BOT, p.px(11.)).color(p.accent).a11y_hidden())
+                    .border(1.0, p.border_strong)
+                    .fill(p.inset)
+                    .child(rune::col().w_full().grow(1.0).min_h(0.0).child(editor))
                     .child(
-                        text("Ask AI to edit or extend this query…")
-                            .font(TextStyle::new(p.px(11.5), 400.))
-                            .color(p.fg_muted),
-                    )
-                    .child(el().grow(1.0))
-                    .child(keycap("⌘", false, p))
-                    .child(keycap("J", false, p)),
+                        row()
+                            .key("query-ai-strip")
+                            .w_full()
+                            .h(p.px(26.))
+                            .items_center()
+                            .gap(p.px(6.))
+                            .px(p.px(10.))
+                            .fill(p.panel_muted)
+                            .border(1.0, p.border)
+                            .border_dash(3.0, 3.0)
+                            .hover_fill(p.menu_hover)
+                            .on_press_tx(|app: &mut CellarApp, tx| {
+                                app.panels.ai_panel_open = true;
+                                tx.focus_when_shown("ai-composer-input", false);
+                            })
+                            .child(icon(&BOT, p.px(11.)).color(p.accent).a11y_hidden())
+                            .child(
+                                text("Ask AI to edit or extend this query…")
+                                    .font(TextStyle::new(p.px(11.5), 400.))
+                                    .color(p.fg_muted),
+                            )
+                            .child(el().grow(1.0))
+                            .child(keycap("⌘", false, p))
+                            .child(keycap("J", false, p)),
+                    ),
             )
     }
 
@@ -479,11 +492,17 @@ impl QueryView<'_> {
         let mut header = row()
             .key("query-results-header")
             .w_full()
-            .h(p.px(24.))
+            .h(p.px(26.))
             .items_center()
             .gap(p.px(8.))
             .px(p.px(8.))
-            .fill(p.panel);
+            .fill(p.panel)
+            .border(1.0, p.border_divider)
+            .child(
+                text("Results")
+                    .font(TextStyle::new(p.px(11.), 600.))
+                    .color(p.fg_secondary),
+            );
         if let Some(summary) = &summary {
             header = header
                 .child(
@@ -546,15 +565,22 @@ impl QueryView<'_> {
                 .grow(1.0)
                 .min_h(0.0)
                 .center()
+                .gap(p.px(6.))
                 .fill(p.bg)
+                .child(icon(&TABLE, p.px(20.)).color(p.fg_muted).a11y_hidden())
                 .child(
                     text(if self.running() {
                         "Running…"
                     } else {
                         "Run a statement to see its rows"
                     })
-                    .font(TextStyle::new(p.px(12.), 400.))
-                    .color(p.fg_muted),
+                    .font(TextStyle::new(p.px(12.), 500.))
+                    .color(p.fg_secondary),
+                )
+                .child(
+                    text("⌘⏎ runs the statement under the caret")
+                        .font(TextStyle::new(p.px(10.5), 400.))
+                        .color(p.fg_muted),
                 );
         }
         rune::col()

@@ -6,6 +6,7 @@
 
 mod bridge;
 mod menu;
+mod parity;
 mod render;
 mod shell;
 

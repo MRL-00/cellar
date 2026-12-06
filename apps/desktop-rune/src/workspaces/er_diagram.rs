@@ -5,9 +5,9 @@ use cellar_app_core::domain::er_layout::{NodeLayout, fit_parameters, layout_node
 use cellar_core::er::ErGraph;
 use rune::{El, LineCap, Path, Shape, TextStyle, canvas_with, el, icon, row, text};
 
-use super::{action, engine_color, hairline, icon_action, pill, placeholder};
+use super::{action, engine_color, hairline, pill, placeholder};
 use crate::assets::{
-    CHEVRON_DOWN, CHEVRON_RIGHT, DATABASE, DIAGRAM, EXPAND, PLUS, REFRESH, TYPE_KEY, TYPE_LINK,
+    CHEVRON_DOWN, CHEVRON_RIGHT, DATABASE, DIAGRAM, EXPAND, REFRESH, TABLE, TYPE_KEY, TYPE_LINK,
 };
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
@@ -73,7 +73,7 @@ pub(super) fn er_diagram(app: &CellarApp, tab_id: &str) -> El {
         let mut shape = Shape::new();
         for [from, c1, c2, to] in &segments {
             let path = Path::new().move_to(*from).cubic_to(*c1, *c2, *to);
-            shape = shape.stroke_path(&path, 1.4, LineCap::Round, ink);
+            shape = shape.stroke_path(&path, 1.8, LineCap::Round, ink);
         }
         shape
     })
@@ -277,7 +277,8 @@ fn card_element(card: &CardBox, zoom: f32, tab_id: &str, p: &CellarPalette) -> E
                 .gap(p.px(4.))
                 .px(p.px(6.))
                 .radius((6.0 * zoom).clamp(3.0, 8.0))
-                .fill(p.panel_muted)
+                .fill(p.panel_raised)
+                .border(1.0, p.border)
                 .child(
                     text(format!("{schema}.{name}"))
                         .font(TextStyle::new(font, 600.))
@@ -299,11 +300,11 @@ fn card_element(card: &CardBox, zoom: f32, tab_id: &str, p: &CellarPalette) -> E
             .px(p.px(6.))
             .child(if column.is_primary_key {
                 icon(&TYPE_KEY, (11.0 * zoom).clamp(7.0, 13.0))
-                    .color(p.accent)
+                    .color(p.warn)
                     .a11y_hidden()
             } else if column.is_foreign_key {
                 icon(&TYPE_LINK, (11.0 * zoom).clamp(7.0, 13.0))
-                    .color(p.insert)
+                    .color(p.accent)
                     .a11y_hidden()
             } else {
                 el().w((11.0 * zoom).clamp(7.0, 13.0))
@@ -323,6 +324,19 @@ fn card_element(card: &CardBox, zoom: f32, tab_id: &str, p: &CellarPalette) -> E
                     .font(TextStyle::new((font - 1.5).max(7.0), 400.).mono())
                     .color(p.fg_muted),
             );
+        if column.is_primary_key {
+            line = line.child(
+                text("PK")
+                    .font(TextStyle::new((font - 2.0).max(7.0), 700.).mono())
+                    .color(p.warn),
+            );
+        } else if column.is_foreign_key {
+            line = line.child(
+                text("FK")
+                    .font(TextStyle::new((font - 2.0).max(7.0), 700.).mono())
+                    .color(p.accent),
+            );
+        }
         if !column.nullable {
             line = line.child(
                 text("!")
@@ -384,21 +398,31 @@ fn toolbar(
         .map(|config| config.engine);
     let node_count = graph.map(|graph| graph.nodes.len()).unwrap_or(0);
     let edge_count = graph.map(|graph| graph.edges.len()).unwrap_or(0);
+    let schema_count = graph.map(|graph| graph.schemas.len()).unwrap_or(0);
     let out_key = tab_id.to_owned();
     let in_key = tab_id.to_owned();
     let fit_key = tab_id.to_owned();
     let layout_key = tab_id.to_owned();
     let menu_key = tab_id.to_owned();
+    let compact_key = tab_id.to_owned();
+    let refresh_key = parse(tab_id);
     let zoom = state.zoom;
+    let compact = state.compact;
     row()
         .key("er-toolbar")
         .w_full()
-        .h(p.px(30.))
+        .h(p.px(36.))
         .items_center()
         .gap(p.px(4.))
-        .px(p.px(6.))
+        .px(p.px(10.))
         .fill(p.panel)
-        .child(icon(&DIAGRAM, p.px(12.)).color(p.fg_muted).a11y_hidden())
+        .border(1.0, p.border_divider)
+        .child(icon(&DIAGRAM, p.px(13.)).color(p.accent).a11y_hidden())
+        .child(
+            text("ER diagram")
+                .font(TextStyle::new(p.px(11.5), 600.))
+                .color(p.fg),
+        )
         .children(engine.map(|engine| {
             row()
                 .size(p.px(6.), p.px(6.))
@@ -412,51 +436,30 @@ fn toolbar(
         )
         .child(el().grow(1.0))
         .child(action(
-            row()
-                .key("er-zoom-out")
-                .size(p.px(22.), p.px(22.))
-                .center()
-                .radius(p.px(4.))
-                .hover_fill(p.panel_raised)
-                .child(
-                    text("−")
-                        .font(TextStyle::new(p.px(13.), 500.))
-                        .color(p.fg_muted),
-                ),
+            toolbar_button("er-zoom-out", "−", p),
             zoom > 0.16,
             move |app: &mut CellarApp| {
                 let view = app.er_view_mut(parse(&out_key));
-                view.view.zoom = (view.view.zoom * 0.9).clamp(0.15, 2.5);
+                view.view.zoom = (view.view.zoom / 1.2).max(0.1);
             },
         ))
         .child(
-            text(format!("{:.0}%", zoom * 100.0))
-                .font(TextStyle::new(p.px(10.5), 500.).mono())
-                .color(p.fg_muted),
+            row().w(p.px(44.)).center().child(
+                text(format!("{:.0}%", zoom * 100.0))
+                    .font(TextStyle::new(p.px(11.), 400.).mono())
+                    .color(p.fg_muted),
+            ),
         )
         .child(action(
-            icon_action("er-zoom-in", &PLUS, p),
+            toolbar_button("er-zoom-in", "+", p),
             zoom < 2.4,
             move |app: &mut CellarApp| {
                 let view = app.er_view_mut(parse(&in_key));
-                view.view.zoom = (view.view.zoom * 1.1).clamp(0.15, 2.5);
+                view.view.zoom = (view.view.zoom * 1.2).min(2.5);
             },
         ))
         .child(action(
-            row()
-                .key("er-fit")
-                .h(p.px(22.))
-                .px(p.px(6.))
-                .center()
-                .gap(p.px(4.))
-                .radius(p.px(4.))
-                .hover_fill(p.panel_raised)
-                .child(icon(&EXPAND, p.px(11.)).color(p.fg_muted).a11y_hidden())
-                .child(
-                    text("Fit")
-                        .font(TextStyle::new(p.px(11.), 500.))
-                        .color(p.fg_secondary),
-                ),
+            labelled_button("er-fit", &EXPAND, "Fit", false, p),
             graph.is_some(),
             move |app: &mut CellarApp| {
                 let view = app.er_view_mut(parse(&fit_key));
@@ -469,20 +472,7 @@ fn toolbar(
             },
         ))
         .child(action(
-            row()
-                .key("er-auto-layout")
-                .h(p.px(22.))
-                .px(p.px(6.))
-                .center()
-                .gap(p.px(4.))
-                .radius(p.px(4.))
-                .hover_fill(p.panel_raised)
-                .child(icon(&REFRESH, p.px(11.)).color(p.fg_muted).a11y_hidden())
-                .child(
-                    text("Auto-layout")
-                        .font(TextStyle::new(p.px(11.), 500.))
-                        .color(p.fg_secondary),
-                ),
+            labelled_button("er-auto-layout", &REFRESH, "Auto arrange", false, p),
             graph.is_some(),
             move |app: &mut CellarApp| {
                 let view = app.er_view_mut(parse(&layout_key));
@@ -496,6 +486,14 @@ fn toolbar(
             },
         ))
         .child(action(
+            labelled_button("er-compact", &TABLE, "Compact", compact, p),
+            graph.is_some(),
+            move |app: &mut CellarApp| {
+                let view = app.er_view_mut(parse(&compact_key));
+                view.view.compact = !view.view.compact;
+            },
+        ))
+        .child(action(
             row()
                 .key("er-schema-filter")
                 .h(p.px(22.))
@@ -504,16 +502,28 @@ fn toolbar(
                 .gap(p.px(4.))
                 .radius(p.px(4.))
                 .border(1.0, p.border)
+                .fill(if state.schema_menu {
+                    p.accent_soft
+                } else {
+                    p.panel
+                })
                 .hover_fill(p.menu_hover)
                 .child(icon(&DATABASE, p.px(11.)).color(p.fg_muted).a11y_hidden())
                 .child(
-                    text(match state.hidden_schemas.len() {
-                        0 => "all schemas".to_owned(),
-                        hidden => format!("{hidden} hidden"),
-                    })
-                    .font(TextStyle::new(p.px(11.), 400.))
-                    .color(p.fg_secondary),
+                    text("Schemas")
+                        .font(TextStyle::new(p.px(11.), 400.))
+                        .color(p.fg_secondary),
                 )
+                .child(pill(
+                    if state.hidden_schemas.is_empty() {
+                        schema_count.to_string()
+                    } else {
+                        format!("{schema_count} · {} hidden", state.hidden_schemas.len())
+                    },
+                    p.fg_muted,
+                    p.panel_muted,
+                    p,
+                ))
                 .child(
                     icon(&CHEVRON_DOWN, p.px(10.))
                         .color(p.fg_muted)
@@ -525,6 +535,56 @@ fn toolbar(
                 view.view.schema_menu = !view.view.schema_menu;
             },
         ))
+        .child(action(
+            toolbar_button("er-refresh", "⟳", p),
+            true,
+            move |app: &mut CellarApp| app.spawn_er_diagram(refresh_key),
+        ))
+}
+
+/// A square icon button on the ER toolbar.
+fn toolbar_button(key: impl Into<String>, label: &'static str, p: &CellarPalette) -> El {
+    row()
+        .key(key)
+        .size(p.px(22.), p.px(22.))
+        .center()
+        .radius(p.px(4.))
+        .hover_fill(p.panel_raised)
+        .child(
+            text(label.to_owned())
+                .font(TextStyle::new(p.px(12.), 500.))
+                .color(p.fg_muted),
+        )
+}
+
+/// A labelled toolbar button, tinted when its toggle is on.
+fn labelled_button(
+    key: impl Into<String>,
+    glyph: &'static rune::Icon,
+    label: &'static str,
+    active: bool,
+    p: &CellarPalette,
+) -> El {
+    row()
+        .key(key)
+        .h(p.px(22.))
+        .px(p.px(6.))
+        .center()
+        .gap(p.px(4.))
+        .radius(p.px(4.))
+        .border(1.0, if active { p.accent } else { p.border })
+        .fill(if active { p.accent_soft } else { p.panel })
+        .hover_fill(p.menu_hover)
+        .child(
+            icon(glyph, p.px(11.))
+                .color(if active { p.accent } else { p.fg_muted })
+                .a11y_hidden(),
+        )
+        .child(
+            text(label)
+                .font(TextStyle::new(p.px(11.), 500.))
+                .color(if active { p.fg } else { p.fg_secondary }),
+        )
 }
 
 fn schema_menu(

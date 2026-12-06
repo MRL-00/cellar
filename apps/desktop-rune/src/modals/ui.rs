@@ -67,6 +67,9 @@ impl Viewport {
 pub(crate) struct PanelSize {
     pub width: f32,
     pub height: Option<f32>,
+    /// Distance from the window top as a fraction, when it differs from the
+    /// 8% every dialog uses (the palettes sit higher, at 14%).
+    pub top: Option<f32>,
 }
 
 impl PanelSize {
@@ -75,6 +78,7 @@ impl PanelSize {
         Self {
             width,
             height: None,
+            top: None,
         }
     }
 
@@ -83,7 +87,14 @@ impl PanelSize {
         Self {
             width,
             height: Some(height),
+            top: None,
         }
+    }
+
+    /// Anchor the panel higher (or lower) than the default 8% inset.
+    pub(crate) fn top(mut self, fraction: f32) -> Self {
+        self.top = Some(fraction);
+        self
     }
 }
 
@@ -124,20 +135,48 @@ pub(crate) fn panel(
     } else {
         shell = shell.max_h(vp.max_panel_height(p));
     }
-    scrim(key, p, vp, shell)
+    match size.top {
+        Some(fraction) => scrim_at(key, p, vp, (vp.height * fraction).max(p.px(20.)), shell),
+        None => scrim(key, p, vp, shell),
+    }
 }
 
 fn scrim(key: &str, p: &CellarPalette, vp: Viewport, shell: El) -> El {
+    scrim_at(key, p, vp, vp.top_inset(p), shell)
+}
+
+fn scrim_at(key: &str, p: &CellarPalette, _vp: Viewport, top: f32, shell: El) -> El {
     col()
         .key(format!("overlay-{key}"))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .items_center()
-        .pt(vp.top_inset(p))
+        .pt(top)
         .fill(p.overlay)
         .modal_trap()
         .child(shell)
+}
+
+/// A panel with a body only, as the confirmation card is drawn: the GPUI client
+/// gives Confirm and the trust prompt a bare padded card rather than a banded
+/// header and footer.
+pub(crate) fn card(key: &str, p: &CellarPalette, vp: Viewport, size: PanelSize, body: El) -> El {
+    let width = size.width.min((vp.width / p.ui_scale - 32.0).max(320.0));
+    let shell = col()
+        .key(format!("dialog-{key}"))
+        .w(p.px(width))
+        .min_w(0.0)
+        .padding(p.px(16.))
+        .gap(p.px(12.))
+        .radius(p.px(MODAL_RADIUS))
+        .border(1.0, p.border)
+        .border_layout()
+        .fill(p.panel)
+        .clip_rounded(p.px(MODAL_RADIUS))
+        .shadow(p.px(14.), p.px(44.), p.overlay)
+        .child(body);
+    scrim(key, p, vp, shell)
 }
 
 /// The modal title bar: glyph, title, optional middle slot, and a close button.
@@ -188,9 +227,15 @@ pub(crate) fn header(
 
 /// The footer band every modal shares.
 pub(crate) fn footer(actions: El, p: &CellarPalette) -> El {
+    footer_sized(actions, FOOTER_HEIGHT, p)
+}
+
+/// A footer at a caller's height: the command palette's keycap strip is shorter
+/// than a dialog's action band.
+pub(crate) fn footer_sized(actions: El, height: f32, p: &CellarPalette) -> El {
     row()
         .w_full()
-        .h(p.px(FOOTER_HEIGHT))
+        .h(p.px(height))
         .px(p.px(12.))
         .items_center()
         .gap(p.px(8.))
@@ -302,7 +347,9 @@ pub(crate) fn input(
         .selection_color(p.selection)
 }
 
-/// The bordered box a plain input sits in.
+/// The bordered box a plain input sits in. The border is `border_strong` rather
+/// than the 4%-white `border`, so a field never disappears into the panel, and
+/// it lights up in the accent while the inner editor holds focus.
 pub(crate) fn field_box(inner: El, p: &CellarPalette) -> El {
     row()
         .h(p.px(FIELD_HEIGHT))
@@ -310,8 +357,9 @@ pub(crate) fn field_box(inner: El, p: &CellarPalette) -> El {
         .min_w(0.0)
         .items_center()
         .radius(p.px(4.))
-        .border(1.0, p.border)
+        .border(1.0, p.border_strong)
         .fill(p.inset)
+        .focus_within_ring(1.0, -1.0, p.accent)
         .child(inner)
 }
 
@@ -325,7 +373,7 @@ pub(crate) fn value_box(value: impl Into<String>, p: &CellarPalette) -> El {
         .items_center()
         .px(p.px(7.))
         .radius(p.px(4.))
-        .border(1.0, p.border)
+        .border(1.0, p.border_strong)
         .fill(p.inset)
         .child(
             text(if value.is_empty() {
@@ -349,7 +397,7 @@ pub(crate) fn code_block(
         .w_full()
         .padding(p.px(8.))
         .radius(p.px(4.))
-        .border(1.0, p.border)
+        .border(1.0, p.border_strong)
         .fill(p.inset);
     if let Some(height) = height {
         block = block.h(p.px(height));
@@ -361,198 +409,7 @@ pub(crate) fn code_block(
         .child(text(value.into()).font(k.ty.mono).color(p.fg))
 }
 
-// ---------------------------------------------------------------------------------------------
-// Buttons
-// ---------------------------------------------------------------------------------------------
-
-/// Which surface a footer or inline button paints.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ButtonKind {
-    Primary,
-    Secondary,
-    Danger,
-    Ghost,
-}
-
-/// A 26 pt action button. Callers attach `on_press` only when it is enabled, so
-/// a disabled control can never accept a click.
-pub(crate) fn button(
-    key: impl Into<String>,
-    label_text: impl Into<String>,
-    kind: ButtonKind,
-    enabled: bool,
-    p: &CellarPalette,
-) -> El {
-    let (fill, ink, border) = match kind {
-        ButtonKind::Primary => (p.accent, p.accent_fg, p.accent),
-        ButtonKind::Danger => (p.prod, p.accent_fg, p.prod),
-        ButtonKind::Secondary => (p.panel, p.fg_secondary, p.border),
-        ButtonKind::Ghost => (p.panel, p.fg_muted, p.panel),
-    };
-    let hover = match kind {
-        ButtonKind::Primary | ButtonKind::Danger => p.menu_hover,
-        ButtonKind::Secondary => p.panel_raised,
-        ButtonKind::Ghost => p.menu_hover,
-    };
-    row()
-        .key(key)
-        .h(p.px(26.))
-        .px(p.px(10.))
-        .center()
-        .gap(p.px(5.))
-        .radius(p.px(4.))
-        .border(1.0, border)
-        .fill(fill)
-        .hover_fill(hover)
-        .opacity(if enabled { 1.0 } else { 0.4 })
-        .child(
-            text(label_text)
-                .font(TextStyle::new(p.px(12.), 500.))
-                .color(ink),
-        )
-}
-
-/// Attach a press handler only when the control is enabled.
-pub(crate) fn press_if(
-    enabled: bool,
-    element: El,
-    handler: impl Fn(&mut CellarApp) + 'static,
-) -> El {
-    if enabled {
-        element.on_press(handler)
-    } else {
-        element
-    }
-}
-
-/// Attach a transaction handler only when the control is enabled.
-pub(crate) fn press_tx_if(
-    enabled: bool,
-    element: El,
-    handler: impl Fn(&mut CellarApp, &mut rune::Tx) + 'static,
-) -> El {
-    if enabled {
-        element.on_press_tx(handler)
-    } else {
-        element
-    }
-}
-
-/// A bare icon button for dense rows.
-pub(crate) fn icon_action(
-    key: impl Into<String>,
-    glyph: &'static Icon,
-    colour: rune::Color,
-    p: &CellarPalette,
-) -> El {
-    row()
-        .key(key)
-        .size(p.px(22.), p.px(22.))
-        .center()
-        .radius(p.px(4.))
-        .hover_fill(p.menu_hover)
-        .child(icon(glyph, p.px(12.)).color(colour).a11y_hidden())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Toggles and segmented controls
-// ---------------------------------------------------------------------------------------------
-
-/// A 28 × 16 switch, matching the GPUI connection editor and Settings.
-pub(crate) fn toggle(key: impl Into<String>, on: bool, p: &CellarPalette) -> El {
-    row()
-        .key(key)
-        .w(p.px(28.))
-        .h(p.px(16.))
-        .radius(p.px(10.))
-        .fill(if on { p.accent } else { p.panel_raised })
-        .child(
-            col()
-                .absolute(p.px(if on { 14. } else { 2. }), p.px(2.))
-                .size(p.px(12.), p.px(12.))
-                .radius(p.px(6.))
-                .fill(if on { p.accent_fg } else { p.fg_muted }),
-        )
-}
-
-/// One option in a segmented control.
-pub(crate) fn segment(
-    key: impl Into<String>,
-    label_text: impl Into<String>,
-    active: bool,
-    p: &CellarPalette,
-) -> El {
-    row()
-        .key(key)
-        .h(p.px(20.))
-        .px(p.px(10.))
-        .center()
-        .radius(p.px(3.))
-        .fill(if active { p.panel_raised } else { p.inset })
-        .child(
-            text(label_text)
-                .font(TextStyle::new(p.px(12.), if active { 500. } else { 400. }))
-                .color(if active { p.fg } else { p.fg_tertiary }),
-        )
-}
-
-/// The bordered track a segmented control sits in.
-pub(crate) fn segment_track(p: &CellarPalette) -> El {
-    row()
-        .gap(1.0)
-        .radius(p.px(4.))
-        .border(1.0, p.border)
-        .fill(p.inset)
-        .padding(p.px(2.))
-}
-
-/// A settings-style row of mutually exclusive segments.
-pub(crate) fn segments(
-    key: &str,
-    options: &[(&'static str, &'static str)],
-    current: &str,
-    p: &CellarPalette,
-    choose: impl Fn(&mut CellarApp, &'static str) + Clone + 'static,
-) -> El {
-    let mut track = segment_track(p);
-    for (value, label_text) in options {
-        let value = *value;
-        let choose = choose.clone();
-        track = track.child(
-            segment(format!("{key}-{value}"), *label_text, current == value, p)
-                .on_press(move |app: &mut CellarApp| choose(app, value)),
-        );
-    }
-    track
-}
-
-/// A colour swatch; the active one gets a ring in the foreground colour.
-pub(crate) fn swatch(key: impl Into<String>, hex: &str, active: bool, p: &CellarPalette) -> El {
-    let colour = parse_hex(hex).unwrap_or(p.accent);
-    row()
-        .key(key)
-        .size(p.px(18.), p.px(18.))
-        .radius(p.px(4.))
-        .border(
-            if active { 2.0 } else { 1.0 },
-            if active { p.fg } else { p.border },
-        )
-        .fill(colour)
-}
-
-/// A `#rrggbb` string as a colour, or `None`.
-pub(crate) fn parse_hex(value: &str) -> Option<rune::Color> {
-    let hex = value.strip_prefix('#')?;
-    (hex.len() == 6)
-        .then(|| u32::from_str_radix(hex, 16).ok())
-        .flatten()
-        .map(|rgb| rune::Color {
-            r: ((rgb >> 16) & 255) as f32 / 255.0,
-            g: ((rgb >> 8) & 255) as f32 / 255.0,
-            b: (rgb & 255) as f32 / 255.0,
-            a: 1.0,
-        })
-}
+pub(crate) use super::ui_controls::*;
 
 // ---------------------------------------------------------------------------------------------
 // Small composite pieces
@@ -643,68 +500,4 @@ pub(crate) fn list(max_height: f32, p: &CellarPalette, content: El) -> El {
             stick_bottom: false,
         })
         .child(content)
-}
-
-// ---------------------------------------------------------------------------------------------
-// Choice cycler
-// ---------------------------------------------------------------------------------------------
-
-/// A cycler for a small fixed list: `‹ value ›`. It keeps a dialog dense where a
-/// full menu or a grid of segments would not fit.
-pub(crate) fn cycler(
-    key: &'static str,
-    index: usize,
-    labels: &[&str],
-    p: &CellarPalette,
-    choose: impl Fn(&mut CellarApp, usize) + Clone + 'static,
-) -> El {
-    let len = labels.len();
-    let display = labels
-        .get(index)
-        .copied()
-        .or_else(|| labels.first().copied())
-        .unwrap_or("—");
-    let back = choose.clone();
-    let forward = choose;
-    row()
-        .items_center()
-        .gap(p.px(4.))
-        .child(
-            icon_action(
-                format!("{key}-prev"),
-                &crate::assets::CHEVRON_LEFT,
-                p.fg_muted,
-                p,
-            )
-            .on_press(move |app: &mut CellarApp| {
-                back(app, (index + len.saturating_sub(1)) % len.max(1));
-            }),
-        )
-        .child(
-            row()
-                .key(format!("{key}-value"))
-                .min_w(p.px(150.))
-                .h(p.px(FIELD_HEIGHT))
-                .px(p.px(8.))
-                .items_center()
-                .radius(p.px(4.))
-                .border(1.0, p.border)
-                .fill(p.inset)
-                .child(
-                    text(display.to_owned())
-                        .font(TextStyle::new(p.px(12.), 400.).mono())
-                        .color(p.fg),
-                ),
-        )
-        .child(
-            icon_action(
-                format!("{key}-next"),
-                &crate::assets::CHEVRON_RIGHT,
-                p.fg_muted,
-                p,
-            )
-            .on_press(move |app: &mut CellarApp| {
-                forward(app, (index + 1) % len.max(1));
-            }),
-        )
 }

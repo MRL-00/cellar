@@ -56,13 +56,17 @@ pub(super) fn schema_compare(app: &CellarApp, tab_id: &str) -> El {
         .child(hairline(p))
         .child(
             row()
+                .key("compare-split")
+                .w_full()
                 .grow(1.0)
+                .min_w(0.0)
                 .min_h(0.0)
                 .child(
                     rune::col()
                         .key("compare-tree")
                         .w(p.px(380.))
-                        .grow(1.0)
+                        .min_w(p.px(320.))
+                        .max_w(p.px(460.))
                         .min_h(0.0)
                         .padding(p.px(6.))
                         .scroll(rune::ScrollSpec {
@@ -70,7 +74,7 @@ pub(super) fn schema_compare(app: &CellarApp, tab_id: &str) -> El {
                         })
                         .child(tree),
                 )
-                .child(hairline(p))
+                .child(el().w(1.).h_full().fill(p.border_divider))
                 .child(preview),
         )
 }
@@ -212,38 +216,56 @@ fn header(
     rune::col()
         .key("compare-header")
         .w_full()
-        .gap(p.px(4.))
-        .px(p.px(8.))
-        .py(p.px(6.))
-        .fill(p.panel)
         .child(
             row()
+                .key("compare-strip")
                 .w_full()
+                .h(p.px(30.))
                 .items_center()
-                .gap(p.px(8.))
+                .gap(p.px(6.))
+                .px(p.px(8.))
+                .fill(p.panel)
+                .border(1.0, p.border_divider)
+                .child(icon(&DIFF, p.px(13.)).color(p.accent).a11y_hidden())
                 .child(
-                    text(comparison.diff.source_label.clone())
-                        .font(TextStyle::new(p.px(12.), 600.).mono())
+                    text("Schema compare")
+                        .font(TextStyle::new(p.px(11.5), 600.))
                         .color(p.fg),
                 )
                 .child(
+                    text(comparison.diff.source_label.clone())
+                        .font(TextStyle::new(p.px(10.5), 400.).mono())
+                        .color(p.fg_secondary),
+                )
+                .child(
                     text("→")
-                        .font(TextStyle::new(p.px(12.), 400.))
+                        .font(TextStyle::new(p.px(10.5), 400.))
                         .color(p.fg_muted),
                 )
                 .child(
                     text(comparison.diff.target_label.clone())
-                        .font(TextStyle::new(p.px(12.), 600.).mono())
+                        .font(TextStyle::new(p.px(10.5), 400.).mono())
                         .color(p.accent),
                 )
                 .child(el().grow(1.0))
+                .child(pill(
+                    format!("{:?}", comparison.dialect).to_lowercase(),
+                    p.fg_secondary,
+                    p.panel_muted,
+                    p,
+                ))
                 .child(actions),
         )
         .child(
             row()
+                .key("compare-summary")
                 .w_full()
+                .h(p.px(26.))
                 .items_center()
                 .gap(p.px(6.))
+                .px(p.px(8.))
+                .fill(p.panel)
+                .border(1.0, p.border_divider)
                 .child(pill(
                     format!("+{} added", summary.tables_added + summary.views_added),
                     p.insert,
@@ -277,13 +299,7 @@ fn header(
                     .font(TextStyle::new(p.px(10.5), 400.))
                     .color(p.fg_muted),
                 )
-                .child(el().grow(1.0))
-                .child(pill(
-                    format!("{:?}", comparison.dialect).to_lowercase(),
-                    p.fg_secondary,
-                    p.panel_muted,
-                    p,
-                )),
+                .child(el().grow(1.0)),
         )
 }
 
@@ -653,17 +669,18 @@ fn preview(app: &CellarApp, tab_id: u64, tab_key_string: &str, k: &Kit, p: &Cell
         .key("compare-preview")
         .grow(1.0)
         .min_h(0.0)
-        .min_w(0.0)
+        .min_w(p.px(240.))
         .fill(p.inset)
         .child(
             row()
                 .key("compare-preview-header")
-                .w_full()
                 .h(p.px(26.))
                 .items_center()
                 .gap(p.px(6.))
                 .px(p.px(8.))
                 .fill(p.panel)
+                .border(1.0, p.border_divider)
+                .child(icon(&DIFF, p.px(11.)).color(p.fg_muted).a11y_hidden())
                 .child(
                     text("Migration SQL")
                         .font(TextStyle::new(p.px(11.), 600.))
@@ -722,10 +739,12 @@ fn preview(app: &CellarApp, tab_id: u64, tab_key_string: &str, k: &Kit, p: &Cell
         .child(
             rune::col()
                 .key("compare-preview-body")
-                .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .padding(p.px(8.))
+                .radius(p.px(4.))
+                .border(1.0, p.border)
+                .fill(p.inset)
+                .padding(p.px(6.))
                 .child(
                     CodeEditor::new(&view.migration_sql)
                         .language("sql")

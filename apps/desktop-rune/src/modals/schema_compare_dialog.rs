@@ -253,7 +253,8 @@ pub(super) fn schema_compare_dialog(
             .items_center()
             .gap(p.px(8.))
             .child(ui::hint(
-                "Both sides must resolve before the comparison starts.",
+                "The migration transforms the source into the target. Generated SQL is reviewed \
+                 before it runs.",
                 p,
             ))
             .child(el().grow(1.0))
@@ -263,9 +264,10 @@ pub(super) fn schema_compare_dialog(
             )
             .child(ui::press_if(
                 ready,
-                ui::button(
+                ui::button_icon(
                     "compare-run",
-                    "Compare schemas",
+                    &crate::assets::DIFF,
+                    "Compare",
                     ButtonKind::Primary,
                     ready,
                     p,

@@ -50,7 +50,9 @@ pub(super) fn connection_editor(app: &CellarApp, p: &CellarPalette, vp: Viewport
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .padding(p.px(14.))
+        .px(p.px(16.))
+        .pt(p.px(12.))
+        .pb(p.px(16.))
         .gap(p.px(14.))
         .child(engine_picker(editor, p))
         .child(tabs)
@@ -115,7 +117,9 @@ fn tab_tabs(editor: &ConnectionEditorState, p: &CellarPalette) -> El {
     strip
 }
 
-/// Every engine, with its brand mark and display name.
+/// Every engine, with its brand mark and display name. Tiles are 98.8 × 66 pt,
+/// the size the GPUI client tiles them at, so eleven engines wrap into rows the
+/// same way at the same width.
 fn engine_picker(editor: &ConnectionEditorState, p: &CellarPalette) -> El {
     let mut grid = row()
         .w_full()
@@ -128,21 +132,18 @@ fn engine_picker(editor: &ConnectionEditorState, p: &CellarPalette) -> El {
         grid = grid.child(
             col()
                 .key(format!("editor-engine-{}", engine.as_str()))
-                .w(p.px(98.))
-                .h(p.px(62.))
+                .w(p.px(98.8))
+                .h(p.px(66.))
                 .center()
                 .gap(p.px(6.))
                 .radius(p.px(6.))
-                .border(
-                    if active { 1.5 } else { 1.0 },
-                    if active { p.accent } else { p.border },
-                )
+                .border(1.0, if active { p.accent } else { p.border })
                 .fill(p.panel_muted)
                 .hover_fill(p.panel_raised)
                 .on_press(move |app: &mut CellarApp| select_engine(app, engine))
                 .child(
                     row()
-                        .size(p.px(26.), p.px(26.))
+                        .size(p.px(28.), p.px(28.))
                         .center()
                         .radius(p.px(6.))
                         .border(1.0, brand.alpha(0.24))
@@ -411,7 +412,7 @@ fn environment(editor: &ConnectionEditorState, p: &CellarPalette) -> El {
                         .a11y_hidden(),
                 )
                 .child(
-                    text("prod asks you to confirm before changing data")
+                    text("prod will ask you to confirm before changing data (insert / update / delete)")
                         .font(TextStyle::new(p.px(11.5), 400.))
                         .color(p.prod),
                 ),
@@ -458,11 +459,6 @@ fn ssl_panel(editor: &ConnectionEditorState, p: &CellarPalette) -> El {
             );
         }
         form = form.child(ui::form_row("SSL mode", None, p, track));
-        form = form.child(ui::hint(
-            "Certificate, CA, and client-key files are read from the connection's saved \
-             settings; a new certificate pair is not collected by this dialog yet.",
-            p,
-        ));
     }
     form
 }
@@ -474,7 +470,7 @@ fn options_panel(editor: &ConnectionEditorState, p: &CellarPalette, k: &rune_kit
         .key("editor-options")
         .child(ui::form_row(
             "Application name",
-            Some("Sent to the server so your session is identifiable"),
+            None,
             p,
             ui::field_box(
                 ui::input(&editor.application_name, "Cellar", true, p)
@@ -486,20 +482,15 @@ fn options_panel(editor: &ConnectionEditorState, p: &CellarPalette, k: &rune_kit
             ),
         ))
         .child(ui::form_row(
-            "Read only",
+            "Session",
             None,
             p,
-            row()
-                .items_center()
-                .gap(p.px(8.))
-                .child(ui::toggle("editor-read-only", false, p).opacity(0.4))
-                .child(ui::hint("Session read-only is not persisted yet", p)),
+            ui::value_box("read-write · default statement timeout", p),
         ))
-        .child(ui::form_row(
-            "Statement timeout",
-            None,
+        .child(ui::hint(
+            "Only the application name is sent per connection; read-only sessions and statement \
+             timeouts have no saved preference in this build.",
             p,
-            ui::value_box("Not configured per connection", p).opacity(0.7),
         ))
 }
 
@@ -529,8 +520,9 @@ fn footer(editor: &ConnectionEditorState, existing: bool, can_save: bool, p: &Ce
             .gap(p.px(8.))
             .child(ui::press_if(
                 idle,
-                ui::button(
+                ui::button_icon(
                     "editor-test",
+                    &crate::assets::POWER,
                     if testing {
                         "Testing…"
                     } else {
@@ -565,8 +557,9 @@ fn footer(editor: &ConnectionEditorState, existing: bool, can_save: bool, p: &Ce
             )
             .child(ui::press_if(
                 can_save,
-                ui::button(
+                ui::button_icon(
                     "editor-save",
+                    &crate::assets::PLUS,
                     if saving {
                         "Saving…"
                     } else if existing {

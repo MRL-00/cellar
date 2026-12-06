@@ -59,40 +59,53 @@ pub fn column_index(id: &str) -> Option<usize> {
     id.strip_prefix('c')?.parse().ok()
 }
 
-/// The row-number gutter's column id.
-pub const GUTTER_ID: &str = "#";
+/// The row-number gutter's width, matching the GPUI grid.
 pub const GUTTER_WIDTH: f32 = 38.0;
 
-/// A one-character glyph for a column's type, resolved through the shared
-/// `column_type_icon` mapping so the header and the schema tree agree.
-pub fn column_glyph(data_type: &str, primary_key: bool, foreign_key: bool) -> &'static str {
-    let (path, _) =
-        cellar_app_core::grid::row_format::column_type_icon(data_type, primary_key, foreign_key);
-    match path.rsplit('/').next().unwrap_or(path) {
-        "type-key.svg" => "⌘",
-        "type-link.svg" => "↗",
-        "type-hash.svg" => "#",
-        "type-calendar.svg" => "◷",
-        "type-bool.svg" => "◐",
-        "type-json.svg" => "{}",
-        _ => "T",
-    }
-}
-
-/// Header title for a column: its type glyph, name, and a pin mark when the
-/// column is frozen.
-pub fn column_title(
+/// The column type's icon and tint: the shared GPUI mapping, extended for the
+/// types Cellar's engines return that the classic grid already had glyphs for.
+pub fn column_type_icon(
     data_type: &str,
-    name: &str,
     primary_key: bool,
     foreign_key: bool,
-    pinned: bool,
-) -> String {
-    let pin = if pinned { "⇤ " } else { "" };
-    format!(
-        "{pin}{} {name}",
-        column_glyph(data_type, primary_key, foreign_key)
-    )
+) -> (&'static rune::Icon, cellar_app_core::grid::ColorToken) {
+    use crate::assets::{
+        BRACKET, TYPE_BOOL, TYPE_CALENDAR, TYPE_HASH, TYPE_JSON, TYPE_KEY, TYPE_LINK, TYPE_TEXT,
+    };
+    use cellar_app_core::grid::ColorToken;
+    if primary_key {
+        return (&TYPE_KEY, ColorToken::Warn);
+    }
+    if foreign_key {
+        return (&TYPE_LINK, ColorToken::Accent);
+    }
+    let kind = data_type.to_ascii_lowercase();
+    let array = kind.ends_with("[]") || kind.ends_with(" array") || kind.starts_with('_');
+    let binary = ["bytea", "binary", "blob", "image", "varbinary"]
+        .iter()
+        .any(|needle| kind.contains(needle));
+    let icon = if array || binary {
+        &BRACKET
+    } else if [
+        "int", "serial", "numeric", "decimal", "real", "double", "float", "bit", "money",
+    ]
+    .iter()
+    .any(|needle| kind.contains(needle))
+    {
+        &TYPE_HASH
+    } else if ["date", "time"].iter().any(|needle| kind.contains(needle)) {
+        &TYPE_CALENDAR
+    } else if kind.contains("bool") {
+        &TYPE_BOOL
+    } else if ["json", "object", "map"]
+        .iter()
+        .any(|needle| kind.contains(needle))
+    {
+        &TYPE_JSON
+    } else {
+        &TYPE_TEXT
+    };
+    (icon, ColorToken::FgMuted)
 }
 
 /// Columns that are part of a foreign-key relationship, computed from the

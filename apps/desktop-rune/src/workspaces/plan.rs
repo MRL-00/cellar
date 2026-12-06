@@ -4,7 +4,7 @@
 use cellar_core::query::{PlanMode, PlanNode, QueryPlan};
 use rune::{El, TextStyle, el, icon, row, text};
 
-use super::{action, hairline, pill, view_state};
+use super::{action, action_tx, hairline, pill, view_state};
 use crate::assets::{CHEVRON_DOWN, CHEVRON_RIGHT, TREE, TRIANGLE_ALERT};
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
@@ -19,42 +19,53 @@ pub(super) fn plan_panel(app: &CellarApp) -> El {
     let p = &app.theme.palette;
     let k = &app.theme.kit;
     let Some(tab_id) = app.active_tab_id() else {
-        return empty(
+        return rune::col().w_full().padding(p.px(8.)).child(empty(
             "No active query",
             "Open a query tab and explain a statement to see its plan.",
             p,
-        );
+        ));
     };
+    let statement = app
+        .query_editor(tab_id)
+        .map(|editor| editor.sql.text.clone())
+        .unwrap_or_default();
+    let stale = app.bottom.active_plan.as_ref().is_some_and(|plan| {
+        !statement.trim().is_empty()
+            && normalize_sql(&plan.sql)
+                != normalize_sql(&current_statement(&statement, app, tab_id))
+    });
     let toolbar = row()
         .key("plan-toolbar")
         .w_full()
         .items_center()
         .gap(p.px(6.))
         .pb(p.px(4.))
+        .child(icon(&TREE, p.px(12.)).color(p.accent).a11y_hidden())
         .child(
-            text("Execution plan")
+            text("Execution Plan")
                 .font(TextStyle::new(p.px(11.5), 600.))
                 .color(p.fg),
         )
-        .child(pill(
-            if app.bottom.plan_mode == PlanMode::Analyze {
-                "analyze"
-            } else {
-                "estimate"
-            },
-            if app.bottom.plan_mode == PlanMode::Analyze {
-                p.warn
-            } else {
-                p.fg_muted
-            },
-            if app.bottom.plan_mode == PlanMode::Analyze {
-                p.warn_soft
-            } else {
-                p.panel_muted
-            },
-            p,
-        ))
+        .children(app.model.active_tab().map(|tab| {
+            text(tab.title.clone())
+                .font(TextStyle::new(p.px(10.5), 400.).mono())
+                .color(p.fg_muted)
+        }))
+        .children(stale.then(|| {
+            row()
+                .h(p.px(16.))
+                .px(p.px(5.))
+                .center()
+                .radius(p.px(3.))
+                .border(1.0, p.warn)
+                .child(
+                    text("stale")
+                        .font(TextStyle::new(p.px(9.5), 600.))
+                        .color(p.warn),
+                )
+        }))
         .child(el().grow(1.0))
+        .child(mode_picker(app, tab_id, p))
         .child(action(
             mini_button("plan-estimate", "Estimate", p),
             !app.bottom.plan_loading,
@@ -69,6 +80,19 @@ pub(super) fn plan_panel(app: &CellarApp) -> El {
                 app.spawn_explain_query(tab_id, PlanMode::Analyze);
             },
         ))
+        .child(action_tx(
+            mini_button("plan-json", "JSON", p),
+            app.bottom.active_plan.is_some(),
+            move |app: &mut CellarApp, tx| {
+                let json = app
+                    .bottom
+                    .active_plan
+                    .as_ref()
+                    .map(|plan| serde_json::to_string_pretty(&plan.raw_json).unwrap_or_default())
+                    .unwrap_or_default();
+                tx.copy(json);
+            },
+        ))
         .children(app.bottom.plan_loading.then(|| {
             row().items_center().gap(p.px(4.)).child(
                 text("planning…")
@@ -77,7 +101,11 @@ pub(super) fn plan_panel(app: &CellarApp) -> El {
             )
         }));
 
-    let mut body = rune::col().w_full().min_w(0.0).child(toolbar);
+    let mut body = rune::col()
+        .w_full()
+        .min_w(0.0)
+        .padding(p.px(8.))
+        .child(toolbar);
     if let Some(error) = &app.bottom.plan_error {
         body = body.child(
             row()
@@ -282,6 +310,9 @@ fn plan_node(
     let mut block = rune::col()
         .key(format!("plan-block-{path}"))
         .w_full()
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .fill(p.panel)
         .child(header);
     block = block.child(
         row()
@@ -330,7 +361,11 @@ fn plan_node(
         block = block.child(details);
     }
     if has_children && !collapsed {
-        let mut children = rune::col().w_full().gap(p.px(2.));
+        let mut children = rune::col()
+            .w_full()
+            .gap(p.px(2.))
+            .pl(p.px(10.))
+            .pr(p.px(2.));
         for (index, child) in node.children.iter().enumerate() {
             let child_path = format!("{path}/{index}");
             children = children.child(plan_node(child, &child_path, depth + 1, max_cost, seen, p));
@@ -365,6 +400,52 @@ fn bar(label: &'static str, ratio: f32, tint: rune::Color, p: &CellarPalette) ->
                         .fill(tint),
                 ),
         )
+}
+
+/// The Estimate/Analyze segmented control; a pick also reruns the plan.
+fn mode_picker(app: &CellarApp, tab_id: u64, p: &CellarPalette) -> El {
+    let selected = app.bottom.plan_mode;
+    let mut picker = row()
+        .key("plan-mode")
+        .h(p.px(23.))
+        .items_center()
+        .padding(p.px(1.))
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .fill(p.panel);
+    for mode in [PlanMode::Estimate, PlanMode::Analyze] {
+        picker = picker.child(
+            row()
+                .key(format!("plan-mode-{}", mode_label(mode)))
+                .h(p.px(19.))
+                .px(p.px(7.))
+                .center()
+                .radius(p.px(3.))
+                .fill(if mode == selected {
+                    p.panel_raised
+                } else {
+                    p.panel
+                })
+                .hover_fill(p.panel_muted)
+                .on_press(move |app: &mut CellarApp| {
+                    app.bottom.plan_mode = mode;
+                })
+                .child(
+                    text(mode_label(mode))
+                        .font(TextStyle::new(p.px(11.), 500.))
+                        .color(if mode == selected { p.fg } else { p.fg_muted }),
+                ),
+        );
+    }
+    let _ = (tab_id, p);
+    picker
+}
+
+fn mode_label(mode: PlanMode) -> &'static str {
+    match mode {
+        PlanMode::Estimate => "Estimate",
+        PlanMode::Analyze => "Analyze",
+    }
 }
 
 fn mini_button(key: &'static str, label: &'static str, p: &CellarPalette) -> El {
@@ -405,6 +486,22 @@ fn empty(title: &'static str, detail: &'static str, p: &CellarPalette) -> El {
                 .align(rune::Align::Center)
                 .wrap(),
         )
+}
+
+/// The statement under the caret, which Explain would run.
+fn current_statement(sql: &str, app: &CellarApp, tab_id: u64) -> String {
+    let offset = app
+        .query_editor(tab_id)
+        .map(|editor| editor.sql.focus)
+        .unwrap_or(0);
+    cellar_sql::statement_at_offset(sql, offset)
+        .map(|statement| statement.text.to_owned())
+        .unwrap_or_else(|| sql.to_owned())
+}
+
+/// Compare statements ignoring the trailing semicolon and whitespace.
+fn normalize_sql(sql: &str) -> &str {
+    sql.trim().trim_end_matches(';').trim_end()
 }
 
 fn format_ms(value: Option<f64>) -> String {

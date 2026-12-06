@@ -15,9 +15,12 @@
 //! Every workspace here is a pure function of [`CellarApp`]; retained widget
 //! state (carets, table state, text edits) lives in `crate::state`.
 
+mod ai_context_view;
 mod ai_panel;
 mod ai_transcript;
 mod bottom_panel;
+mod bottom_panel_history;
+mod bottom_panel_views;
 mod er_diagram;
 mod plan;
 mod query;

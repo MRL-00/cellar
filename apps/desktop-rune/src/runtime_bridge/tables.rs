@@ -59,6 +59,11 @@ impl CellarApp {
                 filters.push(clause);
             }
         }
+        let quick_applied = self
+            .table_grids
+            .get(&key)
+            .map(|grid| grid.quick_filter.text.trim().to_owned())
+            .unwrap_or_default();
 
         let request = TableBrowseRequest {
             connection_id: target.connection_id.clone(),
@@ -75,6 +80,11 @@ impl CellarApp {
         if let Some(grid) = self.table_grids.get_mut(&key) {
             grid.loading = true;
             grid.error = None;
+            // This page was browsed with exactly this quick filter, so the
+            // debounce must not issue the same request again.
+            grid.quick_filter_applied = quick_applied;
+            grid.quick_filter_pending = !grid.quick_filter_applied.is_empty();
+            grid.quick_filter_due = None;
         }
 
         let registry = Arc::clone(&self.registry);

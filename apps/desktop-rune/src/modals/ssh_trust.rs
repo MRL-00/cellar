@@ -104,7 +104,11 @@ pub(super) fn ssh_trust_prompt(
                     p,
                 )),
         )
-        .child(ui::label(prompt.message(), p));
+        .child(ui::label(
+            "Trusting saves this public key to your SSH known_hosts file and replays the \
+             operation that discovered it.",
+            p,
+        ));
 
     let footer = ui::footer(
         row()

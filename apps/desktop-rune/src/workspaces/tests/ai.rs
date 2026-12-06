@@ -36,8 +36,71 @@ fn ai_drawer_renders_the_header_composer_and_context_chip() {
     }
     assert!(has_text(&runtime, "Google"));
     assert!(has_text(&runtime, "gemini-pro"));
-    assert!(has_text(&runtime, "1 tables"));
+    assert!(has_text(&runtime, "1 table"));
+    assert!(!has_text(&runtime, "0 tables"));
     assert!(has_text(&runtime, "Read-only"));
+    assert!(runtime.find("ai-composer-box").is_some());
+}
+
+#[test]
+fn the_context_chip_counts_the_live_schema_before_any_send() {
+    // No `context_preview` at all: the chip still reports the tables the next
+    // request would send, computed from the model.
+    let mut app = app_with_query("select id from users").0;
+    app.panels.ai_panel_open = true;
+    app.ai.context_preview.clear();
+    app.ai.context_chips.clear();
+    let runtime = render(app);
+    assert!(has_text(&runtime, "1 table"));
+}
+
+#[test]
+fn the_header_stays_inside_the_drawer_at_every_width() {
+    for width in [720.0, 391.0, 340.0, 280.0] {
+        let mut app = ai_app();
+        app.panels.ai_panel_width = width;
+        app.ai.messages = vec![AiMessage {
+            role: AiRole::User,
+            content: "how many users?".into(),
+            api_content: None,
+            error: false,
+            total_tokens: None,
+            model: None,
+        }];
+        let runtime = render(app);
+        let panel = rect(&runtime, "ai-panel");
+        let header = rect(&runtime, "ai-header");
+        assert!(
+            header[2] <= panel[2] + 0.5,
+            "header {} wider than the {}pt drawer",
+            header[2],
+            panel[2]
+        );
+        let close = rect(&runtime, "ai-close");
+        assert!(
+            close[0] + close[2] <= panel[0] + panel[2] + 0.5,
+            "close button runs past the drawer at {width}pt"
+        );
+        assert!(runtime.find("ai-context").is_some());
+        let model = rect(&runtime, "ai-model");
+        assert!(
+            model[0] + model[2] <= panel[0] + panel[2],
+            "model pill runs past the drawer at {width}pt"
+        );
+        let send = rect(&runtime, "ai-send");
+        assert!(send[0] + send[2] <= panel[0] + panel[2]);
+        let box_ = rect(&runtime, "ai-composer-box");
+        assert!(box_[2] <= panel[2], "composer box overflows at {width}pt");
+    }
+}
+
+#[test]
+fn an_empty_transcript_offers_starter_prompts() {
+    let runtime = render(ai_app());
+    assert!(runtime.find("ai-empty").is_some());
+    assert!(runtime.find("ai-starter-Explain this schema").is_some());
+    assert!(has_text(&runtime, "Ask Cellar AI"));
+    assert!(has_text(&runtime, "Configure a provider"));
 }
 
 #[test]
@@ -45,10 +108,45 @@ fn ai_context_popover_lists_the_exact_tables_sent() {
     let mut app = ai_app();
     app.ai.show_context_popover = true;
     let runtime = render(app);
-    assert!(runtime.find("ai-context-popover").is_some());
+    assert!(runtime.find("ai-context-panel").is_some());
     assert!(runtime.find("ai-context-public.users").is_some());
     assert!(has_text(&runtime, "Schema context sent"));
     assert!(has_text(&runtime, "1 / 12 max"));
+    assert!(has_text(&runtime, "id int8 [pk]"), "columns are listed");
+}
+
+#[test]
+fn the_model_pill_falls_back_to_the_provider_default() {
+    let mut app = ai_app();
+    app.ai.config.model_id = None;
+    app.ai.models.clear();
+    let runtime = render(app);
+    assert!(has_text(&runtime, "gemini-2.5-pro"));
+    assert!(!has_text(&runtime, "no model"));
+}
+
+#[test]
+fn the_header_and_composer_match_the_gpui_metrics() {
+    let mut app = ai_app();
+    let inset = app.theme.palette.inset;
+    let panel_raised = app.theme.palette.panel_raised;
+    app.ai.composer = rune::TextEdit::new("");
+    let runtime = render(app);
+    let header = rect(&runtime, "ai-header");
+    assert!(
+        (30.0..36.0).contains(&header[3]),
+        "header is a crisp 32pt bar, got {}",
+        header[3]
+    );
+    assert_eq!(fill(&runtime, "ai-composer-box"), inset);
+    assert_eq!(fill(&runtime, "ai-send"), panel_raised);
+
+    // Typing fills the Send button with the accent.
+    let mut app = runtime.state;
+    app.ai.composer = rune::TextEdit::new("explain this");
+    let accent = app.theme.palette.accent;
+    let runtime = render(app);
+    assert_eq!(fill(&runtime, "ai-send"), accent);
 }
 
 #[test]

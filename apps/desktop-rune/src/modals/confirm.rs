@@ -1,6 +1,11 @@
 //! The confirmation dialog: destructive actions, reconnects, and the deferred
 //! connection-error queue.
 //!
+//! Laid out as the GPUI client's confirmation card: a 420 pt panel with the
+//! title, the message lines, and the two actions at the end — no header band and
+//! no footer band, so the sentence you are agreeing to is the first thing on the
+//! card.
+//!
 //! A bare Return cancels — the dialog autofocuses Cancel, as AppKit dialogs do
 //! — so confirming always takes a deliberate second action.
 
@@ -11,38 +16,52 @@ use crate::theme::CellarPalette;
 pub(super) fn confirm_dialog(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Option<El> {
     let dialog = app.modals.confirm.as_ref()?;
     let danger = dialog.danger || matches!(dialog.action, ConfirmAction::RemoveConnection(_));
-    let glyph = if danger {
-        &crate::assets::TRIANGLE_ALERT
-    } else {
-        &crate::assets::INFO
-    };
     let queued = app.modals.pending_connection_errors.len();
     let connect_error = matches!(dialog.action, ConfirmAction::Reconnect(_));
 
-    let mut body = col().w_full().gap(p.px(10.)).child(
-        row()
-            .w_full()
-            .items_center()
-            .gap(p.px(10.))
-            .child(
-                row()
-                    .size(p.px(28.), p.px(28.))
-                    .center()
-                    .radius(p.px(6.))
-                    .fill(if danger { p.delete_soft } else { p.accent_soft })
-                    .child(icon(glyph, p.px(15.)).color(if danger { p.prod } else { p.accent })),
-            )
-            .child(ui::label(dialog.title.clone(), p).grow(1.0)),
-    );
+    let mut body = col()
+        .w_full()
+        .min_w(0.0)
+        .gap(p.px(12.))
+        .key("confirm-body")
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(p.px(8.))
+                .child(
+                    icon(
+                        if danger {
+                            &crate::assets::TRIANGLE_ALERT
+                        } else {
+                            &crate::assets::INFO
+                        },
+                        p.px(13.),
+                    )
+                    .color(if danger { p.prod } else { p.accent })
+                    .a11y_hidden(),
+                )
+                .child(
+                    text(dialog.title.clone())
+                        .font(TextStyle::new(p.px(14.), 600.))
+                        .color(p.fg)
+                        .wrap()
+                        .grow(1.0),
+                ),
+        );
     // Long server errors keep their line breaks rather than collapsing into one
     // paragraph, and scroll instead of growing past the panel.
-    let mut message = col().w_full().max_h(p.px(220.)).scroll(rune::ScrollSpec {
-        stick_bottom: false,
-    });
+    let mut message = col()
+        .w_full()
+        .min_w(0.0)
+        .max_h(p.px(220.))
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        });
     for line in dialog.message.lines() {
         message = message.child(
             text(line.to_owned())
-                .font(TextStyle::new(p.px(12.5), 400.).lh(p.px(19.)))
+                .font(TextStyle::new(p.px(13.), 400.).lh(p.px(21.)))
                 .color(p.fg_secondary)
                 .wrap(),
         );
@@ -61,21 +80,21 @@ pub(super) fn confirm_dialog(app: &CellarApp, p: &CellarPalette, vp: Viewport) -
             p,
         ));
     }
+    if danger {
+        body = body.child(ui::hint(
+            "Return cancels · choose the red action to continue",
+            p,
+        ));
+    } else {
+        body = body.child(ui::hint("Return cancels · Escape closes", p));
+    }
 
-    let footer = ui::footer(
+    body = body.child(
         row()
             .w_full()
             .items_center()
+            .justify_end()
             .gap(p.px(8.))
-            .child(ui::hint(
-                if danger {
-                    "Return cancels · choose the red action to continue"
-                } else {
-                    "Return cancels"
-                },
-                p,
-            ))
-            .child(el().grow(1.0))
             .child(
                 ui::button(
                     "confirm-cancel",
@@ -100,23 +119,7 @@ pub(super) fn confirm_dialog(app: &CellarApp, p: &CellarPalette, vp: Viewport) -
                 )
                 .on_press(|app: &mut CellarApp| app.resolve_confirmation(true)),
             ),
-        p,
     );
 
-    Some(ui::panel(
-        "confirm",
-        p,
-        vp,
-        PanelSize::auto(420.0),
-        ui::header(
-            "confirm",
-            &dialog.title,
-            Some(glyph),
-            None,
-            p,
-            |app: &mut CellarApp| app.resolve_confirmation(false),
-        ),
-        body,
-        footer,
-    ))
+    Some(ui::card("confirm", p, vp, PanelSize::auto(420.0), body))
 }

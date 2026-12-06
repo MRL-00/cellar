@@ -90,8 +90,18 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
     // would collapse to its border, so the row carries the width.
     let mut custom_row = row().w_full().items_center().gap(p.px(8.));
     if let Some(settings) = app.modals.settings.as_ref() {
+        let draft = settings.custom_accent_hex.text.trim().to_owned();
         custom_row = custom_row.child(
-            row().w(p.px(96.)).shrink_by(0.0).child(ui::field_box(
+            ui::swatch(
+                "settings-accent-preview",
+                &draft,
+                ui::parse_hex(&draft).is_some_and(|colour| colour == app.theme.palette.accent),
+                p,
+            )
+            .shrink_by(0.0),
+        );
+        custom_row = custom_row.child(
+            row().w(p.px(100.)).shrink_by(0.0).child(ui::field_box(
                 ui::input(&settings.custom_accent_hex, "#a78bfa", true, p)
                     .on_edit(|app: &mut CellarApp| {
                         &mut app
@@ -266,14 +276,59 @@ pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) 
                 ),
                 setting_row("Font size", Some("UI scale follows this"), size_row, p),
                 setting_row(
-                    "Window",
+                    "Show traffic lights",
                     None,
-                    readonly("Native controls · traffic lights", p),
+                    ui::toggle("settings-traffic-lights", true, p).opacity(0.85),
+                    p,
+                ),
+                setting_row(
+                    "Native window controls",
+                    None,
+                    ui::toggle("settings-native-controls", false, p).opacity(0.85),
                     p,
                 ),
             ],
             p,
         ))
+        .child(separator(p))
+        .child(section_block(
+            "Reset",
+            vec![setting_row(
+                "Appearance",
+                Some("Restore theme, accent, density, fonts and size to defaults."),
+                ui::button(
+                    "settings-reset-appearance",
+                    "Reset to defaults",
+                    ButtonKind::Secondary,
+                    true,
+                    p,
+                )
+                .on_press(reset_appearance),
+                p,
+            )],
+            p,
+        ))
+}
+
+/// Restore every appearance preference, then rebuild the palette and mirror the
+/// accent back into the hex draft so the field never disagrees with the theme.
+fn reset_appearance(app: &mut CellarApp) {
+    let defaults = cellar_app_core::preferences::Preferences::default();
+    app.preferences.theme = defaults.theme;
+    app.preferences.density = defaults.density;
+    app.preferences.accent = defaults.accent;
+    app.preferences.font_size_px = defaults.font_size_px;
+    app.preferences.interface_font = defaults.interface_font;
+    app.preferences.mono_font = defaults.mono_font;
+    let accent = app.preferences.accent.clone();
+    app.refresh_theme();
+    if let Some(settings) = app.modals.settings.as_mut() {
+        settings.sync_accent(&accent);
+        settings
+            .font_size
+            .replace_text(format!("{:.1}", app.preferences.font_size_px));
+    }
+    app.save_session();
 }
 
 pub(super) fn editor(app: &CellarApp, p: &CellarPalette, _k: &rune_kit::Kit) -> El {
@@ -444,24 +499,111 @@ pub(super) fn grid(app: &CellarApp, p: &CellarPalette, _k: &rune_kit::Kit) -> El
     ))
 }
 
+/// The keymap table: a preset track and every installed shortcut, grouped the
+/// way the GPUI client groups them.
 pub(super) fn keymap(p: &CellarPalette) -> El {
-    col()
-        .w_full()
-        .gap(p.px(8.))
-        .child(section_block(
-            "Keymap",
-            vec![
-                setting_row("Preset", None, readonly("Cellar", p), p),
-                setting_row("Command palette", None, ui::keycaps(&["⌘", "K"], p), p),
-                setting_row("Run statement", None, ui::keycaps(&["⌘", "⏎"], p), p),
-                setting_row("Review changes", None, ui::keycaps(&["⌘", "S"], p), p),
-                setting_row("Edit cell", None, ui::keycaps(&["⏎"], p), p),
+    type Shortcuts = (
+        &'static str,
+        &'static [(&'static str, &'static [&'static str])],
+    );
+    const GROUPS: [Shortcuts; 3] = [
+        (
+            "Workspace",
+            &[
+                ("Command palette", &["⌘", "K"]),
+                ("New connection", &["⌘", "N"]),
+                ("New SQL tab", &["⌘", "T"]),
+                ("Close tab", &["⌘", "W"]),
+                ("Settings", &["⌘", ","]),
+                ("Toggle sidebar", &["⌘", "B"]),
+                ("Toggle AI panel", &["⌘", "J"]),
+                ("Toggle results panel", &["⌘", "↓"]),
             ],
+        ),
+        (
+            "Editor",
+            &[
+                ("Run statement", &["⌘", "⏎"]),
+                ("Run selection", &["⌥", "⏎"]),
+                ("Format", &["⌥", "⇧", "F"]),
+                ("Accept ghost text", &["Tab"]),
+                ("Show schema for symbol", &["F12"]),
+            ],
+        ),
+        (
+            "Grid",
+            &[
+                ("Edit cell", &["⏎"]),
+                ("Revert cell", &["Esc"]),
+                ("Commit changes", &["⌘", "S"]),
+                ("Revert all pending", &["⌘", "⇧", "Z"]),
+                ("Set NULL", &["⌘", "⌫"]),
+            ],
+        ),
+    ];
+
+    // The preset track is informational: rebinding is not implemented, so the
+    // inactive presets are drawn as static segments rather than live controls.
+    let mut preset = ui::segment_track(p).key("settings-keymap-preset");
+    for (index, name) in ["Cellar", "DataGrip", "VS Code", "Linear"]
+        .into_iter()
+        .enumerate()
+    {
+        preset = preset.child(ui::segment(
+            format!("settings-keymap-preset-{name}"),
+            name,
+            index == 0,
             p,
-        ))
-        .child(ui::hint(
-            "Rebinding keys is not editable yet; the shortcuts listed are the ones this build \
-             installs.",
-            p,
-        ))
+        ));
+    }
+
+    let mut content = col().w_full().gap(p.px(8.)).child(section_block(
+        "Keymap",
+        vec![setting_row("Preset", None, preset, p)],
+        p,
+    ));
+    for (group, shortcuts) in GROUPS {
+        let mut table = col().w_full();
+        for (label, keys) in shortcuts {
+            let mut caps = row().gap(p.px(2.));
+            for key in keys.iter() {
+                caps = caps.child(ui::keycap(*key, p));
+            }
+            table = table.child(
+                row()
+                    .w_full()
+                    .h(p.px(34.))
+                    .items_center()
+                    .gap(p.px(12.))
+                    .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+                    .border_dash(3.0, 3.0)
+                    .child(
+                        text(*label)
+                            .font(TextStyle::new(p.px(12.), 400.))
+                            .color(p.fg_secondary)
+                            .grow(1.0),
+                    )
+                    .child(caps)
+                    .child(
+                        row()
+                            .size(p.px(22.), p.px(22.))
+                            .center()
+                            .opacity(0.6)
+                            .child(
+                                icon(&crate::assets::EDIT, p.px(10.))
+                                    .color(p.fg_muted)
+                                    .a11y_hidden(),
+                            ),
+                    ),
+            );
+        }
+        content = content
+            .child(separator(p))
+            .child(section_block(group, vec![table], p));
+    }
+    content.child(separator(p)).child(ui::hint(
+        "Rebinding keys is not implemented yet; the shortcuts listed are the ones this build \
+         installs.",
+        p,
+    ))
 }

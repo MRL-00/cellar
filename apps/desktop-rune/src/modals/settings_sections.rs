@@ -58,7 +58,7 @@ pub(super) fn section(
     p: &CellarPalette,
     k: &rune_kit::Kit,
 ) -> El {
-    use crate::modals::{settings_data, settings_system, settings_workspace};
+    use crate::modals::{settings_ai, settings_data, settings_system, settings_workspace};
     match category {
         SettingsCategory::General => settings_workspace::general(p),
         SettingsCategory::Appearance => settings_workspace::appearance(app, p, k),
@@ -68,8 +68,8 @@ pub(super) fn section(
         SettingsCategory::Connections => settings_data::connections(p),
         SettingsCategory::History => settings_data::history(app, p),
         SettingsCategory::Backups => settings_data::backups(app, p),
-        SettingsCategory::Ai => settings_system::ai_settings(app, p, k),
-        SettingsCategory::Privacy => settings_system::privacy(p),
+        SettingsCategory::Ai => settings_ai::ai_settings(app, p, k),
+        SettingsCategory::Privacy => settings_system::privacy(app, p),
         SettingsCategory::Updates => settings_system::updates(app, p),
         SettingsCategory::About => settings_system::about(app, p),
     }
@@ -85,6 +85,29 @@ pub(super) fn section_block(title: &'static str, rows: Vec<El>, p: &CellarPalett
             .font(TextStyle::new(p.px(12.5), 600.))
             .color(p.fg),
     );
+    for row in rows {
+        block = block.child(row);
+    }
+    block
+}
+
+/// A section title with the one-line explanation GPUI puts under it.
+pub(super) fn section_intro(title: &'static str, sub: &'static str, p: &CellarPalette) -> El {
+    col()
+        .w_full()
+        .gap(p.px(4.))
+        .child(
+            text(title)
+                .font(TextStyle::new(p.px(12.5), 600.))
+                .color(p.fg),
+        )
+        .child(ui::label(sub, p))
+}
+
+/// Rows without a section title, for a block that already carries its own
+/// heading and sub-line.
+pub(super) fn rows_block(rows: Vec<El>, p: &CellarPalette) -> El {
+    let mut block = col().w_full().gap(p.px(8.));
     for row in rows {
         block = block.child(row);
     }
@@ -125,7 +148,7 @@ pub(super) fn readonly(value: impl Into<String>, p: &CellarPalette) -> El {
         .px(p.px(8.))
         .items_center()
         .radius(p.px(4.))
-        .border(1.0, p.border)
+        .border(1.0, p.border_strong)
         .fill(p.inset)
         .child(
             text(value.into())

@@ -204,3 +204,55 @@ fn dropping_a_tab_on_an_edge_splits_the_workspace() {
     );
     assert!(runtime.find("workspace-split-panes").is_some());
 }
+
+#[test]
+fn tab_strip_separates_tabs_and_buttons_from_the_strip() {
+    let runtime = runtime(app_with_two_tabs());
+    let p = runtime.state.theme.palette;
+    // Tabs sit flush in a 30 point strip and share its height.
+    let strip = rect(&runtime, "tab-strip");
+    for key in ["tab-1", "tab-2"] {
+        let tab = rect(&runtime, key);
+        assert!(
+            (tab[1] - strip[1]).abs() < 0.5,
+            "{key} sits at the strip top"
+        );
+        assert!((tab[3] - p.tab_height).abs() < 0.5, "{key} fills the strip");
+    }
+    // The right-hand controls stay inside the strip and are hit-testable.
+    for key in [
+        "split-horizontal",
+        "split-vertical",
+        "reopen-closed-tab",
+        "tab-menu",
+    ] {
+        let button = rect(&runtime, key);
+        assert!(
+            button[2] >= p.px(22.) - 0.5,
+            "{key} is at least 22 points wide"
+        );
+        assert!(button[1] >= strip[1], "{key} is inside the strip");
+        assert!(button[1] + button[3] <= strip[1] + strip[3] + 0.5);
+        assert!(
+            button[0] + button[2] <= strip[0] + strip[2] + 0.5,
+            "{key} stays inside the strip"
+        );
+    }
+}
+
+#[test]
+fn status_bar_counts_tabs_in_the_singular_and_plural() {
+    let mut app = connected_app();
+    app.model.open_table(TableTarget {
+        connection_id: "conn".into(),
+        database: "app".into(),
+        schema: "public".into(),
+        table: "users".into(),
+    });
+    let single = runtime(app);
+    assert!(has_text(&single, "1 tab"), "{:?}", texts(&single));
+    assert!(!has_text(&single, "1 tabs"));
+
+    let pair = runtime(app_with_two_tabs());
+    assert!(has_text(&pair, "2 tabs"));
+}

@@ -235,6 +235,10 @@ impl CellarApp {
                 grid.filters = filters.clone();
                 grid.quick_filter = rune::TextEdit::new(quick_filter.clone());
                 grid.quick_filter_column = quick_column.unwrap_or(0);
+                // The restored text is what the first page will be browsed
+                // with, so the debounce must not reissue it.
+                grid.quick_filter_applied = quick_filter.trim().to_owned();
+                grid.quick_filter_pending = !grid.quick_filter_applied.is_empty();
                 grid.layout = saved_layout;
                 self.table_grids.insert(tab_key(id), grid);
                 id

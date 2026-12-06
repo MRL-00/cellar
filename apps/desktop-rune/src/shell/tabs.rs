@@ -103,7 +103,7 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
         .h(p.tab_height)
         .w(p.px(28.))
         .center()
-        .child(icon(&PLUS, p.px(12.)).color(p.fg_tertiary).a11y_hidden());
+        .child(icon(&PLUS, p.px(12.)).color(p.fg_secondary).a11y_hidden());
     let plus = if can_query {
         plus.cursor(rune::Cursor::Pointer)
             .hover_fill(p.panel_raised)
@@ -123,9 +123,8 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
             .h_full()
             .items_center()
             .gap(p.px(1.))
-            .pl(p.px(6.))
-            .pr(p.px(4.))
-            .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
+            .px(p.px(6.))
+            .border_sides([0.0, 0.0, 0.0, 1.0], p.border)
             .child(split_button(
                 app,
                 pane,
@@ -158,7 +157,11 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
                     .cursor(rune::Cursor::Pointer)
                     .help("All actions (⌘K)")
                     .on_press(|app: &mut CellarApp| app.open_command_palette())
-                    .child(icon(&ELLIPSIS, p.px(12.)).color(p.fg_muted).a11y_hidden()),
+                    .child(
+                        icon(&ELLIPSIS, p.px(12.))
+                            .color(p.fg_tertiary)
+                            .a11y_hidden(),
+                    ),
             ),
     )
 }
@@ -194,7 +197,15 @@ fn reopen_button(app: &CellarApp, pane: Option<u8>, p: &CellarPalette) -> El {
         .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
-        .child(icon(&HISTORY, p.px(12.)).color(p.fg_muted).a11y_hidden());
+        .child(
+            icon(&HISTORY, p.px(12.))
+                .color(if app.has_closed_tabs() {
+                    p.fg_secondary
+                } else {
+                    p.fg_muted
+                })
+                .a11y_hidden(),
+        );
     if app.has_closed_tabs() {
         button
             .cursor(rune::Cursor::Pointer)
@@ -226,9 +237,14 @@ fn split_button(
         .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
+        .fill(if active {
+            p.accent_soft
+        } else {
+            rune::Color::TRANSPARENT
+        })
         .child(
             icon(glyph, p.px(12.))
-                .color(if active { p.accent } else { p.fg_muted })
+                .color(if active { p.accent } else { p.fg_secondary })
                 .a11y_hidden(),
         );
     if enabled {
@@ -278,10 +294,10 @@ fn tab_element(
         .gap(p.px(6.))
         .pl(p.px(10.))
         .pr(p.px(8.))
-        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
         .fill(if active { p.bg } else { p.panel })
         .cursor(rune::Cursor::Pointer)
-        .hover_fill(p.panel_raised)
+        .hover_fill(if active { p.bg } else { p.panel_raised })
         .on_drag_payload(move |_app: &CellarApp| {
             Some(DragPayload::tagged("cellar/tab", TabDrag { id }))
         })
@@ -306,6 +322,17 @@ fn tab_element(
                 .w(p.px(2.))
                 .h(p.tab_height)
                 .fill(p.accent)
+                .a11y_hidden(),
+        );
+    }
+    if active {
+        // The active tab merges with the pane below it: paint over the strip's
+        // bottom hairline so no line runs under the selected tab.
+        element = element.child(
+            el().absolute(0.0, (p.tab_height - 1.0).max(0.0))
+                .w_full()
+                .h(1.0)
+                .fill(p.bg)
                 .a11y_hidden(),
         );
     }
@@ -352,7 +379,11 @@ fn tab_element(
             .cursor(rune::Cursor::Pointer)
             .help("Close tab")
             .on_press(move |app: &mut CellarApp| close_tab(app, id))
-            .child(icon(&CLOSE, p.px(10.)).color(p.fg_muted).a11y_hidden()),
+            .child(
+                icon(&CLOSE, p.px(10.))
+                    .color(if active { p.fg_secondary } else { p.fg_muted })
+                    .a11y_hidden(),
+            ),
     )
 }
 

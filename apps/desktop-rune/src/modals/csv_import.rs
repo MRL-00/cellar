@@ -349,7 +349,7 @@ fn column_row(
                 .px(p.px(6.))
                 .items_center()
                 .radius(p.px(4.))
-                .border(1.0, p.border)
+                .border(1.0, p.border_strong)
                 .fill(p.inset)
                 .hover_fill(p.panel_raised)
                 .on_press(move |app: &mut CellarApp| {

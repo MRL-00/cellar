@@ -1,4 +1,4 @@
-//! Every overlay: dialogs, the SSH trust prompt, and the AI context popover.
+//! Every overlay: dialogs and the SSH trust prompt.
 //!
 //! Each dialog renders from its state in [`crate::state::modals`] and calls
 //! back into [`CellarApp`] through the same commands the menu and palette use,
@@ -15,7 +15,6 @@
 //! - `schema_compare_dialog.rs`, `schema_visibility.rs` — schema dialogs.
 //! - `setup_transfer.rs` — the `.cellar.setup` bundle.
 //! - `confirm.rs`, `save_template.rs` — confirmation and template dialogs.
-//! - `overlays.rs` — the AI context popover.
 
 mod confirm;
 mod connection;
@@ -24,13 +23,13 @@ mod connection_import;
 mod connection_labels;
 mod connection_ssh;
 mod csv_import;
-mod overlays;
 mod palette;
 mod review;
 mod save_template;
 mod schema_compare_dialog;
 mod schema_visibility;
 mod settings;
+mod settings_ai;
 mod settings_data;
 mod settings_sections;
 mod settings_system;
@@ -38,6 +37,7 @@ mod settings_workspace;
 mod setup_transfer;
 mod ssh_trust;
 mod ui;
+mod ui_controls;
 
 #[cfg(test)]
 mod settings_tests;
@@ -59,7 +59,6 @@ use confirm::confirm_dialog;
 use connection::connection_editor;
 use connection_import::connection_import;
 use csv_import::csv_import;
-use overlays::ai_context_popover;
 use palette::command_palette;
 use review::commit_review;
 pub use review::execute_commit_action;
@@ -101,11 +100,9 @@ pub fn render_overlays(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<
         }
     }
     // Pointer-anchored menus and the toast are painted by the shell
-    // (`shell::sidebar_menu`, `shell::toast`), so this layer adds only the
-    // dialogs, the AI context popover, and the security prompt.
-    if app.ai.show_context_popover {
-        layer.push(ai_context_popover(app, p));
-    }
+    // (`shell::sidebar_menu`, `shell::toast`), and the AI context panel is
+    // owned by `workspaces::ai_panel`, so this layer adds only the dialogs
+    // and the security prompt.
     // The trust prompt outranks every dialog: it is a security decision.
     if let Some(prompt) = app.modals.ssh_trust.front() {
         layer.push(ssh_trust_prompt(prompt, app.modals.ssh_trust.len(), p, vp));

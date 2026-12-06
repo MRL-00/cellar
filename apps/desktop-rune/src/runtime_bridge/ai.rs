@@ -1,4 +1,5 @@
-//! The AI drawer's transport: one request per send, streamed back in chunks.
+//! The AI drawer's transport: model discovery, provider keys, and one request
+//! per send, streamed back in chunks.
 //!
 //! Provider keys never leave `cellar-secrets`; only the prompt text crosses into
 //! [`crate::runtime_bridge`]. The context that was sent is kept in state so the
@@ -10,24 +11,72 @@ use cellar_ai::backend::{
 use cellar_ai::google::{GoogleChatMessage, GoogleGenerateRequest, GoogleService};
 use cellar_ai::openai::{OpenAiChatMessage, OpenAiGenerateRequest, OpenAiService};
 use cellar_app_core::domain::ai_config::{
-    AiProvider, SYSTEM_PROMPT, openai_auth_mode, thinking_mode,
+    AiModel, AiProvider, SYSTEM_PROMPT, openai_auth_mode, reconcile_model_id, thinking_mode,
 };
-use cellar_app_core::domain::ai_context::{ai_context, build_ai_prompt};
+use cellar_app_core::domain::ai_context::build_ai_prompt;
 use cellar_app_core::domain::ai_history::clean_history;
 use cellar_app_core::domain::ai_message::{AiMessage, AiRole};
 
 use crate::runtime_bridge::AppEvent;
 use crate::state::CellarApp;
+use crate::state::ai_context_ui::{default_model_id, default_models};
 
 /// Characters per streamed chunk. Small enough to feel live, big enough that a
 /// long answer does not flood the event queue.
 pub const AI_CHUNK_CHARS: usize = 48;
 
 impl CellarApp {
+    /// Boot-time AI setup, mirroring the GPUI client's `initialize_ai`.
+    ///
+    /// Without this the drawer renders `no model` and an empty picker until the
+    /// user opens Settings: nothing ever asked for the provider's models.
+    pub fn initialize_ai(&mut self) {
+        self.ai.error = None;
+        self.seed_default_ai_model();
+        self.spawn_ai_key_status();
+        self.refresh_ai_models();
+    }
+
+    /// Fill in a provider default when nothing is persisted.
+    ///
+    /// The default is what the header renders until discovery answers; it is
+    /// never written to `ai.json` on its own, so an unconfigured install does
+    /// not gain a fake preference.
+    pub fn seed_default_ai_model(&mut self) {
+        if self
+            .ai
+            .config
+            .model_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+        {
+            return;
+        }
+        self.ai.config.model_id = Some(default_model_id(self.ai.config.provider).to_owned());
+        if self.ai.models.is_empty() {
+            self.ai.models = default_models(self.ai.config.provider);
+        }
+    }
+
+    /// Load models once when the drawer opens, if nothing has been discovered.
+    pub fn ensure_ai_models(&mut self) {
+        self.seed_default_ai_model();
+        if !self.ai.models_loading && self.ai.models.is_empty() {
+            self.refresh_ai_models();
+        }
+    }
+
     /// Send the composer's text, streaming the reply back through the bridge.
     pub fn send_ai_prompt(&mut self) {
         let text = self.ai.composer.text.trim().to_owned();
         if text.is_empty() || self.ai.streaming {
+            return;
+        }
+        if !self.ai.configured {
+            self.ai.error = Some(format!(
+                "Add a {} API key in Settings before asking.",
+                self.ai.config.provider.id()
+            ));
             return;
         }
         self.ai.composer = rune::TextEdit::new("");
@@ -36,16 +85,10 @@ impl CellarApp {
         self.ai.generation = self.ai.generation.wrapping_add(1);
         let generation = self.ai.generation;
 
-        let query_sql = self
-            .active_tab_id()
-            .and_then(|id| self.query_editor(id))
-            .map(|editor| editor.sql.text.clone());
-        let (context, chips) = ai_context(&self.model, query_sql.as_deref());
-        self.ai.context_chips = chips
-            .iter()
-            .map(|chip| format!("{}: {}", chip.kind, chip.value))
-            .collect();
-        self.ai.context_preview = context.clone();
+        // The context is recomputed, not restored, so the preview the user sees
+        // is exactly what this request carries.
+        self.reload_ai_context();
+        let context = self.ai.context_preview.clone();
 
         self.ai.messages.push(AiMessage {
             role: AiRole::User,
@@ -75,34 +118,33 @@ impl CellarApp {
             &text,
             chrono::Local::now(),
         );
-        let history = clean_history(&self.ai.messages);
-        let system = format!("{SYSTEM_PROMPT}\n\n{prompt}");
-        let messages: Vec<(AiRole, String)> = history
+        // Every turn is sent, not just the first: a follow-up question needs the
+        // transcript the user is looking at.
+        let history = clean_history(&self.ai.messages)
             .into_iter()
-            .filter(|(role, _)| *role == AiRole::User)
-            .take(1)
-            .collect();
-        let request_text = messages
-            .last()
-            .map(|(_, content)| content.clone())
-            .unwrap_or_else(|| text.clone());
+            .map(|(role, content)| (provider.role_name(role), content))
+            .collect::<Vec<_>>();
+        let system = format!("{SYSTEM_PROMPT}\n\n{prompt}");
 
         let openai_chatgpt = self.ai.config.openai_chatgpt;
         let deepseek_thinking = self.ai.config.deepseek_thinking;
-        self.ai.streaming = true;
         let bridge = self.bridge();
         let model_for_reply = model.clone();
         self.runtime.spawn(async move {
             let result = match provider {
                 AiProvider::Google => {
                     let service = GoogleService::default();
+                    let messages = history
+                        .iter()
+                        .map(|(role, content)| GoogleChatMessage {
+                            role: (*role).into(),
+                            content: content.clone(),
+                        })
+                        .collect();
                     service
                         .generate(GoogleGenerateRequest {
                             model,
-                            messages: vec![GoogleChatMessage {
-                                role: "user".into(),
-                                content: request_text,
-                            }],
+                            messages,
                             system_instruction: Some(system),
                         })
                         .await
@@ -111,15 +153,19 @@ impl CellarApp {
                 }
                 AiProvider::Deepseek => {
                     let service = BackendAiService::default();
+                    let messages = history
+                        .iter()
+                        .map(|(role, content)| BackendAiChatMessage {
+                            role: (*role).into(),
+                            content: content.clone(),
+                        })
+                        .collect();
                     service
                         .generate(
                             BackendAiProvider::Deepseek,
                             BackendAiGenerateRequest {
                                 model,
-                                messages: vec![BackendAiChatMessage {
-                                    role: "user".into(),
-                                    content: request_text,
-                                }],
+                                messages,
                                 system_instruction: Some(system),
                                 thinking: Some(thinking_mode(deepseek_thinking)),
                             },
@@ -130,15 +176,19 @@ impl CellarApp {
                 }
                 AiProvider::Openai => {
                     let service = OpenAiService::default();
+                    let messages = history
+                        .iter()
+                        .map(|(role, content)| OpenAiChatMessage {
+                            role: (*role).into(),
+                            content: content.clone(),
+                        })
+                        .collect();
                     service
                         .generate(
                             openai_auth_mode(openai_chatgpt),
                             OpenAiGenerateRequest {
                                 model,
-                                messages: vec![OpenAiChatMessage {
-                                    role: "user".into(),
-                                    content: request_text,
-                                }],
+                                messages,
                                 system_instruction: Some(system),
                                 thread_id: None,
                             },
@@ -180,10 +230,13 @@ impl CellarApp {
         self.ai.config.model_id = None;
         self.ai.models.clear();
         self.ai.error = None;
+        self.ai.models_loading = false;
         self.ai.provider_dropdown_open = false;
+        self.seed_default_ai_model();
         let _ = self.ai.config.save();
         // The keychain is per provider, so the new one may already have a key.
         self.spawn_ai_key_status();
+        self.refresh_ai_models();
     }
 
     pub fn select_ai_model(&mut self, model_id: impl Into<String>) {
@@ -251,6 +304,7 @@ impl CellarApp {
         let provider = self.ai_provider_key();
         self.ai.configured = false;
         self.ai.models.clear();
+        self.ai.models_loading = false;
         self.ai.config.model_id = None;
         let _ = self.ai.config.save();
         let bridge = self.bridge();
@@ -286,12 +340,17 @@ impl CellarApp {
     }
 
     /// Load the provider's model list.
+    ///
+    /// A provider with no stored key answers `Ok([])` without a network call,
+    /// exactly like the GPUI client: an unconfigured install must not show an
+    /// authentication error just for opening the drawer.
     pub fn refresh_ai_models(&mut self) {
         if self.ai.models_loading {
             return;
         }
         let provider = self.ai.config.provider;
-        if provider == AiProvider::Openai && self.ai.config.openai_chatgpt {
+        let chatgpt = self.ai.config.openai_chatgpt;
+        if provider == AiProvider::Openai && chatgpt {
             // The ChatGPT session picks its model in Settings, where OAuth lives.
             return;
         }
@@ -299,37 +358,82 @@ impl CellarApp {
         self.ai.error = None;
         let bridge = self.bridge();
         self.runtime.spawn(async move {
-            let models = match provider {
-                AiProvider::Google => GoogleService::default()
-                    .list_models()
-                    .await
-                    .map(|models| {
-                        models
-                            .into_iter()
-                            .map(|model| cellar_app_core::domain::ai_config::AiModel {
-                                id: model.id,
-                                label: model.label,
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .map_err(|error| error.to_string()),
-                _ => BackendAiService::default()
-                    .list_models(BackendAiProvider::Deepseek)
-                    .await
-                    .map(|models| {
-                        models
-                            .into_iter()
-                            .map(|model| cellar_app_core::domain::ai_config::AiModel {
-                                id: model.id,
-                                label: model.label,
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .map_err(|error| error.to_string()),
+            let key_provider = provider.id().to_owned();
+            let has_key = tokio::task::spawn_blocking(move || {
+                cellar_ai::has_key(&key_provider).map_err(|error| error.to_string())
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+            let models: Result<Vec<AiModel>, String> = match has_key {
+                Err(error) => Err(error),
+                Ok(false) => Ok(Vec::new()),
+                Ok(true) => match provider {
+                    AiProvider::Google => GoogleService::default()
+                        .list_models()
+                        .await
+                        .map(|models| {
+                            models
+                                .into_iter()
+                                .map(|model| AiModel {
+                                    id: model.id,
+                                    label: model.label,
+                                })
+                                .collect()
+                        })
+                        .map_err(|error| error.to_string()),
+                    AiProvider::Deepseek => BackendAiService::default()
+                        .list_models(BackendAiProvider::Deepseek)
+                        .await
+                        .map(|models| {
+                            models
+                                .into_iter()
+                                .map(|model| AiModel {
+                                    id: model.id,
+                                    label: model.label,
+                                })
+                                .collect()
+                        })
+                        .map_err(|error| error.to_string()),
+                    AiProvider::Openai => OpenAiService::default()
+                        .list_models(openai_auth_mode(chatgpt))
+                        .await
+                        .map(|models| {
+                            models
+                                .into_iter()
+                                .map(|model| AiModel {
+                                    id: model.id,
+                                    label: model.label,
+                                })
+                                .collect()
+                        })
+                        .map_err(|error| error.to_string()),
+                },
             };
             bridge.send(AppEvent::AiModelsLoaded { models });
         });
     }
+}
+
+/// Fold a provider's answer into the drawer's picker state.
+///
+/// Kept separate from the event plumbing so the "never lose the selected model"
+/// rule is testable without a network call.
+pub fn apply_models(
+    models: Vec<AiModel>,
+    current: Option<&str>,
+    provider: AiProvider,
+) -> (Vec<AiModel>, Option<String>) {
+    if models.is_empty() {
+        // No key, or nothing offered: keep the seeded default visible instead
+        // of regressing the header to `no model`.
+        let fallback = current
+            .map(str::to_owned)
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| default_model_id(provider).to_owned());
+        return (models, Some(fallback));
+    }
+    let selected = reconcile_model_id(&models, current);
+    (models, selected)
 }
 
 /// Split `text` into chunks on character boundaries, so slicing never panics.
@@ -347,4 +451,45 @@ pub fn chunks_of(text: &str, size: usize) -> Vec<String> {
         chunks.push(current);
     }
     chunks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_models, chunks_of};
+    use cellar_app_core::domain::ai_config::{AiModel, AiProvider};
+
+    fn model(id: &str) -> AiModel {
+        AiModel {
+            id: id.into(),
+            label: id.into(),
+        }
+    }
+
+    #[test]
+    fn discovery_keeps_the_selected_model_when_it_is_still_offered() {
+        let models = vec![model("a"), model("b")];
+        let (models, selected) = apply_models(models, Some("b"), AiProvider::Google);
+        assert_eq!(models.len(), 2);
+        assert_eq!(selected.as_deref(), Some("b"));
+
+        // A model that disappeared falls back to the first available one.
+        let (_, selected) = apply_models(vec![model("a")], Some("z"), AiProvider::Google);
+        assert_eq!(selected.as_deref(), Some("a"));
+
+        // No key: the seeded default survives so the header never says
+        // `no model`.
+        let (models, selected) =
+            apply_models(Vec::new(), Some("gemini-2.5-pro"), AiProvider::Google);
+        assert!(models.is_empty());
+        assert_eq!(selected.as_deref(), Some("gemini-2.5-pro"));
+        let (_, selected) = apply_models(Vec::new(), None, AiProvider::Deepseek);
+        assert_eq!(selected.as_deref(), Some("deepseek-chat"));
+    }
+
+    #[test]
+    fn chunks_split_on_character_boundaries() {
+        assert_eq!(chunks_of("abcdef", 2), ["ab", "cd", "ef"]);
+        assert_eq!(chunks_of("héllo", 2), ["hé", "ll", "o"]);
+        assert!(chunks_of("", 4).is_empty());
+    }
 }

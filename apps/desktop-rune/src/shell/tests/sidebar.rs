@@ -315,3 +315,67 @@ fn dragging_a_connection_into_a_folder_moves_it() {
     assert!(children.contains(&"one".to_string()));
     assert!(children.contains(&"two".to_string()));
 }
+
+#[test]
+fn sidebar_filter_is_visible_with_a_placeholder_and_clear_button() {
+    let mut app = crate::tests::headless();
+    app.model = cellar_app_core::model::AppModel::new(vec![config("one", "Analytics")]);
+    let runtime = runtime(app);
+
+    // The field names itself for accessibility and for the placeholder, and it
+    // fills the bordered box rather than collapsing to its intrinsic width.
+    let field = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("sidebar-filter"))
+        .expect("filter input");
+    assert_eq!(field.role, "textbox");
+    assert!(
+        field.rect[2] > runtime.state.theme.palette.px(180.),
+        "filter input width {}",
+        field.rect[2]
+    );
+    let named = runtime
+        .elements()
+        .into_iter()
+        .any(|element| element.label.as_deref() == Some("Filter connections & tables"));
+    assert!(named, "the filter input carries its placeholder name");
+
+    // Typing shows the clear affordance; pressing it empties the filter.
+    let mut runtime = runtime;
+    runtime.update(|app: &mut CellarApp, _tx| app.sidebar.filter = rune::TextEdit::new("ana"));
+    runtime.frame(0.0);
+    assert!(runtime.find("sidebar-filter-clear").is_some());
+    runtime.click("sidebar-filter-clear");
+    runtime.frame(0.0);
+    assert!(runtime.state.sidebar.filter.text.is_empty());
+    assert!(runtime.find("sidebar-filter-clear").is_none());
+}
+
+#[test]
+fn sidebar_tree_reaches_a_table_under_folders() {
+    let mut app = crate::tests::headless();
+    app.model = cellar_app_core::model::AppModel::new(vec![config("conn", "Epic Prod")]);
+    app.model.finish_connect(
+        "conn",
+        Ok(vec![Database {
+            name: "app".into(),
+            is_default: true,
+            schemas: vec![Schema {
+                name: "public".into(),
+                tables: vec![users_table()],
+                views: Vec::new(),
+            }],
+        }]),
+    );
+    app.model.toggle_connection_expanded("conn");
+    app.sidebar_layout.items = vec![SidebarItem::Folder {
+        id: "folder-1".into(),
+        name: "Work".into(),
+        collapsed: false,
+        children: vec!["conn".into()],
+        color: Some("#4f8ff7".into()),
+    }];
+    let runtime = runtime(app);
+    assert!(runtime.find("tree-table-conn-app-public-users").is_some());
+}

@@ -12,16 +12,11 @@ use cellar_core::driver::Engine;
 use cellar_core::schema::{Schema, Table, UsageKind};
 use rune::{Color, El, TextStyle, el, icon, row, text};
 
-use super::{dialect_label, hairline, icon_action, open_sql_in_query, pill, placeholder};
+use super::{dialect_label, open_sql_in_query, pill};
 use crate::assets::{COPY, DATABASE, FILE_TEXT, INDEX, SEARCH, TABLE, TREE, TYPE_KEY, TYPE_LINK};
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
 use cellar_app_core::model::TabKind;
-
-/// Row height for the column table.
-fn row_h(p: &CellarPalette) -> f32 {
-    p.px(20.)
-}
 
 /// The table the Structure tab describes: its connection, database, schema,
 /// and introspected metadata.
@@ -61,6 +56,8 @@ pub(super) fn structure_panel(app: &CellarApp) -> El {
     let Some((connection_id, database, table, engine)) = active_table(app) else {
         return rune::col()
             .key("structure-empty")
+            .w_full()
+            .padding(p.px(12.))
             .gap(p.px(4.))
             .child(
                 text("No table selected")
@@ -81,6 +78,7 @@ pub(super) fn structure_panel(app: &CellarApp) -> El {
     let mut body = rune::col()
         .key("structure-panel")
         .w_full()
+        .padding(p.px(8.))
         .gap(p.px(6.))
         .child(
             row()
@@ -88,6 +86,9 @@ pub(super) fn structure_panel(app: &CellarApp) -> El {
                 .w_full()
                 .items_center()
                 .gap(p.px(6.))
+                .px(p.px(2.))
+                .pb(p.px(4.))
+                .border(1.0, p.border_divider)
                 .child(icon(&TABLE, p.px(12.)).color(p.accent).a11y_hidden())
                 .child(
                     text(format!("{database}.{}.{}", schema, table.name))
@@ -116,70 +117,92 @@ pub(super) fn structure_panel(app: &CellarApp) -> El {
                 ),
         )
         .child(columns_table(&table, p))
-        .child(hairline(p))
         .child(indexes_list(&table, p))
-        .child(hairline(p))
         .child(foreign_keys_list(&table, p))
-        .child(hairline(p))
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(p.px(6.))
-                .child(
-                    text("Generated DDL")
-                        .font(TextStyle::new(p.px(11.), 600.))
-                        .color(p.fg_secondary),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    text("cellar-schema-diff")
-                        .font(TextStyle::new(p.px(9.5), 400.).mono())
-                        .color(p.fg_muted),
-                )
-                .child(
-                    icon_action("structure-copy-ddl", &COPY, p)
-                        .children(std::iter::empty::<El>())
-                        .on_press_tx({
-                            let ddl = ddl.clone();
-                            move |_app: &mut CellarApp, tx| tx.copy(ddl.clone())
-                        }),
-                ),
-        )
         .child(
             rune::col()
-                .key("structure-ddl")
+                .key("structure-ddl-card")
                 .w_full()
-                .padding(p.px(8.))
                 .radius(p.px(4.))
                 .border(1.0, p.border)
-                .fill(p.inset)
-                .child(text(ddl).font(k.ty.mono).color(p.fg).wrap()),
+                .child(
+                    row()
+                        .key("structure-ddl-header")
+                        .w_full()
+                        .h(p.px(26.))
+                        .items_center()
+                        .gap(p.px(6.))
+                        .px(p.px(8.))
+                        .fill(p.panel_raised)
+                        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+                        .child(icon(&FILE_TEXT, p.px(11.)).color(p.fg_muted).a11y_hidden())
+                        .child(
+                            text("Generated DDL")
+                                .font(TextStyle::new(p.px(11.), 600.))
+                                .color(p.fg_secondary),
+                        )
+                        .child(pill("CREATE TABLE", p.fg_muted, p.panel_muted, p))
+                        .child(el().grow(1.0))
+                        .child(
+                            text("cellar-schema-diff")
+                                .font(TextStyle::new(p.px(9.5), 400.).mono())
+                                .color(p.fg_muted),
+                        )
+                        .child(copy_ddl_button(ddl.clone(), p)),
+                )
+                .child(
+                    rune::col()
+                        .key("structure-ddl")
+                        .w_full()
+                        .padding(p.px(8.))
+                        .fill(p.inset)
+                        .child(text(ddl).font(k.ty.mono).color(p.fg).wrap()),
+                ),
         );
     body = body.child(el().h(p.px(2.)));
     body
 }
 
-/// Columns: name, type, nullability, default, and key badges.
+/// The `Copy DDL` button on the DDL card header.
+fn copy_ddl_button(ddl: String, p: &CellarPalette) -> El {
+    row()
+        .key("structure-copy-ddl")
+        .h(p.px(20.))
+        .px(p.px(6.))
+        .center()
+        .gap(p.px(4.))
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .fill(p.panel)
+        .hover_fill(p.menu_hover)
+        .on_press_tx(move |_app: &mut CellarApp, tx| tx.copy(ddl.clone()))
+        .child(icon(&COPY, p.px(10.)).color(p.fg_muted).a11y_hidden())
+        .child(
+            text("Copy DDL")
+                .font(TextStyle::new(p.px(10.5), 500.))
+                .color(p.fg_secondary),
+        )
+}
+
+/// Columns: name, type badge, nullability, default, and key badges.
 fn columns_table(table: &Table, p: &CellarPalette) -> El {
     let fk_columns = table
         .foreign_keys
         .iter()
         .flat_map(|foreign_key| foreign_key.columns.iter().cloned())
         .collect::<Vec<_>>();
+    let widths = [220.0_f32, 170.0, 84.0, 190.0, 96.0];
     let mut header = row()
         .key("structure-columns-header")
         .w_full()
-        .h(row_h(p))
+        .h(p.px(22.))
         .items_center()
-        .fill(p.panel_muted);
-    for (label, width) in [
-        ("column", 200.0),
-        ("type", 150.0),
-        ("nullable", 80.0),
-        ("default", 160.0),
-        ("keys", 90.0),
-    ] {
+        .fill(p.panel_muted)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border);
+    for (label, width) in ["column", "type", "nullable", "default", "keys"]
+        .into_iter()
+        .zip(widths)
+    {
         header = header.child(
             row()
                 .w(p.px(width))
@@ -193,189 +216,250 @@ fn columns_table(table: &Table, p: &CellarPalette) -> El {
                 ),
         );
     }
-    let mut rows = rune::col().key("structure-columns").w_full().child(header);
+
+    let mut rows = rune::col().w_full().child(header);
     for column in &table.columns {
         let pk = column.is_primary_key || table.primary_key.contains(&column.name);
         let fk = fk_columns.contains(&column.name);
-        let mut line = row()
-            .key(format!("structure-column-{}", column.name))
-            .w_full()
-            .h(row_h(p))
-            .items_center()
-            .hover_fill(p.menu_hover)
-            .child(
-                row()
-                    .w(p.px(200.))
-                    .h_full()
-                    .px(p.px(6.))
-                    .items_center()
-                    .gap(p.px(4.))
-                    .children(pk.then(|| icon(&TYPE_KEY, p.px(10.)).color(p.accent).a11y_hidden()))
-                    .children(fk.then(|| icon(&TYPE_LINK, p.px(10.)).color(p.insert).a11y_hidden()))
-                    .child(
-                        text(column.name.clone())
-                            .font(TextStyle::new(p.px(11.5), 500.).mono())
-                            .color(p.fg),
-                    ),
-            )
-            .child(
-                row()
-                    .w(p.px(150.))
-                    .h_full()
-                    .px(p.px(6.))
-                    .items_center()
-                    .child(
-                        text(column.data_type.clone())
-                            .font(TextStyle::new(p.px(11.), 400.).mono())
-                            .color(p.fg_secondary),
-                    ),
-            )
-            .child(
-                row()
-                    .w(p.px(80.))
-                    .h_full()
-                    .px(p.px(6.))
-                    .items_center()
-                    .child(
-                        text(if column.nullable { "null" } else { "not null" })
-                            .font(TextStyle::new(p.px(10.5), 400.))
-                            .color(if column.nullable {
-                                p.fg_muted
-                            } else {
-                                p.fg_secondary
-                            }),
-                    ),
-            )
-            .child(
-                row()
-                    .w(p.px(160.))
-                    .h_full()
-                    .px(p.px(6.))
-                    .items_center()
-                    .child(
-                        text(column.default.clone().unwrap_or_else(|| "—".into()))
-                            .font(TextStyle::new(p.px(10.5), 400.).mono())
-                            .color(p.fg_muted),
-                    ),
-            )
-            .child(
-                row()
-                    .w(p.px(90.))
-                    .h_full()
-                    .px(p.px(6.))
-                    .items_center()
-                    .gap(p.px(3.))
-                    .children(pk.then(|| pill("PK", p.accent, p.accent_soft, p)))
-                    .children(fk.then(|| pill("FK", p.insert, p.insert_soft, p))),
-            );
-        line = line.on_press(|_app: &mut CellarApp| {});
-        rows = rows.child(line);
+        rows = rows.child(
+            row()
+                .key(format!("structure-column-{}", column.name))
+                .w_full()
+                .h(p.px(22.))
+                .items_center()
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+                .hover_fill(p.menu_hover)
+                .child(
+                    row()
+                        .w(p.px(widths[0]))
+                        .h_full()
+                        .px(p.px(6.))
+                        .items_center()
+                        .gap(p.px(4.))
+                        .children(
+                            pk.then(|| icon(&TYPE_KEY, p.px(10.)).color(p.warn).a11y_hidden()),
+                        )
+                        .children(
+                            fk.then(|| icon(&TYPE_LINK, p.px(10.)).color(p.accent).a11y_hidden()),
+                        )
+                        .child(
+                            text(column.name.clone())
+                                .font(TextStyle::new(p.px(11.5), 500.).mono())
+                                .color(p.fg),
+                        ),
+                )
+                .child(
+                    row()
+                        .w(p.px(widths[1]))
+                        .h_full()
+                        .px(p.px(6.))
+                        .items_center()
+                        .child(pill(
+                            column.data_type.clone(),
+                            p.fg_secondary,
+                            p.panel_muted,
+                            p,
+                        )),
+                )
+                .child(
+                    row()
+                        .w(p.px(widths[2]))
+                        .h_full()
+                        .px(p.px(6.))
+                        .items_center()
+                        .children(
+                            (!column.nullable).then(|| pill("not null", p.warn, p.warn_soft, p)),
+                        )
+                        .children(column.nullable.then(|| {
+                            text("null")
+                                .font(TextStyle::new(p.px(10.5), 400.))
+                                .color(p.fg_muted)
+                        })),
+                )
+                .child(
+                    row()
+                        .w(p.px(widths[3]))
+                        .h_full()
+                        .px(p.px(6.))
+                        .items_center()
+                        .child(
+                            text(column.default.clone().unwrap_or_else(|| "—".into()))
+                                .font(TextStyle::new(p.px(10.5), 400.).mono())
+                                .color(if column.default.is_some() {
+                                    p.fg_secondary
+                                } else {
+                                    p.fg_disabled
+                                }),
+                        ),
+                )
+                .child(
+                    row()
+                        .w(p.px(widths[4]))
+                        .h_full()
+                        .px(p.px(6.))
+                        .items_center()
+                        .gap(p.px(3.))
+                        .children(pk.then(|| pill("PK", p.warn, p.warn_soft, p)))
+                        .children(fk.then(|| pill("FK", p.accent, p.accent_soft, p))),
+                ),
+        );
     }
-    rows
+    if table.columns.is_empty() {
+        rows = rows.child(
+            row().h(p.px(24.)).px(p.px(6.)).items_center().child(
+                text("No columns introspected")
+                    .font(TextStyle::new(p.px(11.), 400.))
+                    .color(p.fg_muted),
+            ),
+        );
+    }
+    rune::col()
+        .key("structure-columns")
+        .w_full()
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .child(rows)
 }
 
+/// Indexes section: one bordered row per index with its column list and badges.
 fn indexes_list(table: &Table, p: &CellarPalette) -> El {
-    let mut list = row()
+    let mut section = rune::col()
+        .key("structure-indexes")
         .w_full()
-        .items_center()
-        .gap(p.px(6.))
-        .child(icon(&INDEX, p.px(11.)).color(p.fg_muted).a11y_hidden())
-        .child(
-            text("Indexes")
-                .font(TextStyle::new(p.px(11.), 600.))
-                .color(p.fg_secondary),
-        )
-        .child(
-            text(format!("{}", table.indexes.len()))
-                .font(TextStyle::new(p.px(10.), 400.).mono())
-                .color(p.fg_muted),
-        );
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .child(section_header("Indexes", table.indexes.len(), &INDEX, p));
     if table.indexes.is_empty() {
-        return list.child(
-            text("none")
-                .font(TextStyle::new(p.px(10.5), 400.))
-                .color(p.fg_muted),
+        return section.child(
+            row().h(p.px(22.)).px(p.px(8.)).items_center().child(
+                text("No indexes")
+                    .font(TextStyle::new(p.px(10.5), 400.))
+                    .color(p.fg_muted),
+            ),
         );
     }
     for index in table.indexes.iter().take(24) {
-        let mut badge = row()
-            .h(p.px(18.))
-            .px(p.px(5.))
-            .center()
-            .gap(p.px(4.))
-            .radius(p.px(3.))
-            .border(1.0, p.border)
-            .fill(p.panel_muted)
+        let mut line = row()
+            .key(format!("structure-index-{}", index.name))
+            .w_full()
+            .h(p.px(22.))
+            .items_center()
+            .gap(p.px(6.))
+            .px(p.px(8.))
+            .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+            .hover_fill(p.menu_hover)
             .child(
                 text(index.name.clone())
-                    .font(TextStyle::new(p.px(10.), 400.).mono())
+                    .font(TextStyle::new(p.px(11.), 400.).mono())
                     .color(p.fg_secondary),
             )
             .child(
                 text(index.columns.join(", "))
-                    .font(TextStyle::new(p.px(9.5), 400.).mono())
-                    .color(p.fg_muted),
-            );
-        if index.unique {
-            badge = badge.child(pill("unique", p.fg_muted, p.panel_raised, p));
-        }
-        if index.primary {
-            badge = badge.child(pill("pk", p.accent, p.accent_soft, p));
-        }
-        list = list.child(badge);
-    }
-    list
-}
-
-fn foreign_keys_list(table: &Table, p: &CellarPalette) -> El {
-    let mut list = rune::col().w_full().gap(p.px(2.)).child(
-        row()
-            .items_center()
-            .gap(p.px(6.))
-            .child(icon(&TYPE_LINK, p.px(11.)).color(p.fg_muted).a11y_hidden())
-            .child(
-                text("Foreign keys")
-                    .font(TextStyle::new(p.px(11.), 600.))
-                    .color(p.fg_secondary),
-            )
-            .child(
-                text(format!("{}", table.foreign_keys.len()))
                     .font(TextStyle::new(p.px(10.), 400.).mono())
                     .color(p.fg_muted),
-            ),
-    );
+            )
+            .child(el().grow(1.0));
+        if index.unique {
+            line = line.child(pill("unique", p.insert, p.insert_soft, p));
+        }
+        if index.primary {
+            line = line.child(pill("primary", p.warn, p.warn_soft, p));
+        }
+        section = section.child(line);
+    }
+    section
+}
+
+/// Foreign keys section: one bordered row per key with its reference arrow.
+fn foreign_keys_list(table: &Table, p: &CellarPalette) -> El {
+    let mut section = rune::col()
+        .key("structure-foreign-keys")
+        .w_full()
+        .radius(p.px(4.))
+        .border(1.0, p.border)
+        .child(section_header(
+            "Foreign keys",
+            table.foreign_keys.len(),
+            &TYPE_LINK,
+            p,
+        ));
     if table.foreign_keys.is_empty() {
-        return list.child(
-            text("none")
-                .font(TextStyle::new(p.px(10.5), 400.))
-                .color(p.fg_muted),
+        return section.child(
+            row().h(p.px(22.)).px(p.px(8.)).items_center().child(
+                text("No foreign keys")
+                    .font(TextStyle::new(p.px(10.5), 400.))
+                    .color(p.fg_muted),
+            ),
         );
     }
     for foreign_key in table.foreign_keys.iter().take(24) {
-        list = list.child(
+        section = section.child(
             row()
                 .key(format!("structure-fk-{}", foreign_key.name))
+                .w_full()
+                .h(p.px(22.))
                 .items_center()
                 .gap(p.px(6.))
+                .px(p.px(8.))
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+                .hover_fill(p.menu_hover)
                 .child(
                     text(foreign_key.name.clone())
-                        .font(TextStyle::new(p.px(10.), 400.).mono())
+                        .font(TextStyle::new(p.px(11.), 400.).mono())
+                        .color(p.fg_secondary),
+                )
+                .child(pill(
+                    format!("({})", foreign_key.columns.join(", ")),
+                    p.fg_secondary,
+                    p.panel_muted,
+                    p,
+                ))
+                .child(
+                    text("→")
+                        .font(TextStyle::new(p.px(11.), 400.))
                         .color(p.fg_muted),
                 )
                 .child(
                     text(format!(
-                        "({}) → {}.{}({})",
-                        foreign_key.columns.join(", "),
+                        "{}.{}({})",
                         foreign_key.referenced_schema,
                         foreign_key.referenced_table,
                         foreign_key.referenced_columns.join(", ")
                     ))
                     .font(TextStyle::new(p.px(10.5), 400.).mono())
-                    .color(p.fg_secondary),
+                    .color(p.accent),
                 ),
         );
     }
-    list
+    section
+}
+
+/// The shared section strip: icon, title, and a count pill.
+fn section_header(
+    title: &'static str,
+    count: usize,
+    glyph: &'static rune::Icon,
+    p: &CellarPalette,
+) -> El {
+    row()
+        .w_full()
+        .h(p.px(24.))
+        .items_center()
+        .gap(p.px(6.))
+        .px(p.px(8.))
+        .fill(p.panel_raised)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .child(icon(glyph, p.px(11.)).color(p.fg_muted).a11y_hidden())
+        .child(
+            text(title)
+                .font(TextStyle::new(p.px(11.), 600.))
+                .color(p.fg_secondary),
+        )
+        .child(
+            text(count.to_string())
+                .font(TextStyle::new(p.px(10.), 400.).mono())
+                .color(p.fg_muted),
+        )
 }
 
 /// `CREATE TABLE` DDL for one table, built by the typed migration builder.
@@ -408,12 +492,15 @@ pub(super) fn find_usages_panel(app: &CellarApp) -> El {
     let p = &app.theme.palette;
     let k = &app.theme.kit;
     let Some(state) = app.bottom.find_usages.as_ref() else {
-        return placeholder(
-            "Find usages",
-            "Run “Find usages” on a table or column to list the views, routines, triggers, \
-             and constraints that reference it.",
-            p,
-            k,
+        return rune::col().key("usages-body").w_full().child(
+            super::bottom_panel_views::empty_state(
+                &SEARCH,
+                "Find usages",
+                "Run “Find usages” on a table or column to list the views, routines, \
+                 triggers, and constraints that reference it.",
+                p,
+                k,
+            ),
         );
     };
     let object = state
@@ -421,30 +508,37 @@ pub(super) fn find_usages_panel(app: &CellarApp) -> El {
         .as_ref()
         .map(|column| format!("{}.{}", state.object_name, column))
         .unwrap_or_else(|| state.object_name.clone());
-    let mut body = row()
-        .key("usages-header")
+    let mut body = rune::col()
+        .key("usages-body")
         .w_full()
-        .items_center()
-        .gap(p.px(6.))
-        .pb(p.px(4.))
-        .child(icon(&SEARCH, p.px(12.)).color(p.accent).a11y_hidden())
+        .padding(p.px(8.))
+        .gap(p.px(4.))
         .child(
-            text(format!("References to {object}"))
-                .font(TextStyle::new(p.px(11.5), 600.))
-                .color(p.fg),
-        )
-        .child(pill(
-            format!("{} found", state.results.len()),
-            p.fg_muted,
-            p.panel_muted,
-            p,
-        ))
-        .child(el().grow(1.0))
-        .children(state.loading.then(|| {
-            text("searching…")
-                .font(TextStyle::new(p.px(10.5), 400.))
-                .color(p.accent)
-        }));
+            row()
+                .key("usages-header")
+                .w_full()
+                .items_center()
+                .gap(p.px(6.))
+                .pb(p.px(4.))
+                .child(icon(&SEARCH, p.px(12.)).color(p.accent).a11y_hidden())
+                .child(
+                    text(format!("References to {object}"))
+                        .font(TextStyle::new(p.px(11.5), 600.))
+                        .color(p.fg),
+                )
+                .child(pill(
+                    format!("{} found", state.results.len()),
+                    p.fg_muted,
+                    p.panel_muted,
+                    p,
+                ))
+                .child(el().grow(1.0))
+                .children(state.loading.then(|| {
+                    text("searching…")
+                        .font(TextStyle::new(p.px(10.5), 400.))
+                        .color(p.accent)
+                })),
+        );
 
     if let Some(error) = &state.error {
         body = body.child(text(error.clone()).font(k.ty.mono).color(p.prod).wrap());

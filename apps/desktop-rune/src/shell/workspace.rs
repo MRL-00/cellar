@@ -75,14 +75,15 @@ fn split_panes(
     };
     let first = pane(app, cx, layer, 0);
     let second = pane(app, cx, layer, 1);
+    let p = &app.theme.palette;
     let split = SplitPane::new(axis, 0.5, first, second)
         .key("workspace-split-panes")
         .min_sizes(160.0, 160.0)
         .label("Resize the split")
         .divider_width(1.0)
-        .divider_color(app.theme.palette.border_divider)
-        .active_color(app.theme.palette.accent)
-        .handle_size(6.0)
+        .divider_color(p.border_divider)
+        .active_color(p.accent)
+        .handle_size(p.px(6.0))
         .build(&app.theme.kit);
     col()
         .key("workspace-split-content")

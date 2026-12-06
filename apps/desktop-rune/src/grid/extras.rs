@@ -33,6 +33,18 @@ pub struct GridExtras {
     pub date_editor: Option<DateEditor>,
     /// Overlays collected while the table's cells were built.
     pub layers: Vec<El>,
+
+    /// The grid viewport's laid-out left edge, width, and the committed
+    /// horizontal scroll anchor, so the mounted column band survives a rebuild.
+    pub viewport_x: f32,
+    pub viewport_w: f32,
+    pub anchor_x: f32,
+    /// The column band mounted by the last build, for the scroll hysteresis.
+    pub mounted: Option<super::bands::MountedBand>,
+    /// The header edge being dragged: `(column id, width at press)`.
+    pub resizing: Option<(String, f32)>,
+    /// Whether the footer's export menu is open.
+    pub export_menu_open: bool,
 }
 
 impl GridExtras {

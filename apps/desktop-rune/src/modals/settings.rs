@@ -85,7 +85,7 @@ pub(super) fn settings(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Opti
                 .items_center()
                 .gap(p.px(6.))
                 .radius(p.px(4.))
-                .border(1.0, p.border)
+                .border(1.0, p.border_strong)
                 .fill(p.inset)
                 .child(
                     icon(&crate::assets::SEARCH, p.px(11.))
@@ -98,7 +98,8 @@ pub(super) fn settings(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Opti
                         .build(k)
                         .key("settings-search")
                         .grow(1.0),
-                ),
+                )
+                .child(ui::keycap("⌘F", p)),
         )
         .child(
             row()
@@ -121,6 +122,8 @@ pub(super) fn settings(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Opti
         search_results(&query, &results, p)
     };
 
+    // Section bodies inset 24 pt from the rail, 18 pt under the header, as the
+    // GPUI content pane does.
     let pane = col()
         .key("settings-pane")
         .grow(1.0)
@@ -128,7 +131,9 @@ pub(super) fn settings(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Opti
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .padding(p.px(16.))
+        .px(p.px(24.))
+        .pt(p.px(18.))
+        .pb(p.px(24.))
         .child(content);
 
     let body = row()
@@ -156,9 +161,23 @@ pub(super) fn settings(app: &CellarApp, p: &CellarPalette, vp: Viewport) -> Opti
                     .color(p.fg_secondary),
             )
             .child(el().grow(1.0))
+            .child(ui::button(
+                "settings-reset-section",
+                "Reset section",
+                ButtonKind::Secondary,
+                false,
+                p,
+            ))
             .child(
-                ui::button("settings-done", "Done", ButtonKind::Primary, true, p)
-                    .on_press(|app: &mut CellarApp| dismiss(app, Dialog::Settings)),
+                ui::button_icon(
+                    "settings-done",
+                    &crate::assets::CHECK,
+                    "Done",
+                    ButtonKind::Primary,
+                    true,
+                    p,
+                )
+                .on_press(|app: &mut CellarApp| dismiss(app, Dialog::Settings)),
             ),
         p,
     );
@@ -225,7 +244,7 @@ fn nav(
                 .key(format!("settings-nav-{}", category.label()))
                 .w_full()
                 .h(p.px(26.))
-                .pl(p.px(12.))
+                .pl(p.px(14.))
                 .pr(p.px(10.))
                 .items_center()
                 .gap(p.px(8.))
@@ -261,7 +280,10 @@ fn nav(
                 );
             }
             if query.is_empty() && category == SettingsCategory::Ai {
-                item = item.child(ui::pill("BYO KEY", p.accent, p.accent_soft, p));
+                item = item.child(
+                    ui::pill("BYO KEY", p.accent, p.accent_soft, p)
+                        .border(1.0, p.accent.alpha(0.32)),
+                );
             }
             rail = rail.child(item);
         }
@@ -269,14 +291,22 @@ fn nav(
     rail.child(el().grow(1.0)).child(
         row()
             .w_full()
+            .items_center()
+            .gap(p.px(4.))
             .pl(p.px(14.))
-            .py(p.px(8.))
+            .py(p.px(10.))
             .border_sides([1.0, 0.0, 0.0, 0.0], p.border_divider)
             .child(
                 text(concat!("v", env!("CARGO_PKG_VERSION")).to_owned())
                     .font(TextStyle::new(p.px(11.), 400.).mono())
                     .color(p.fg_muted),
-            ),
+            )
+            .child(
+                text("·".to_owned())
+                    .font(TextStyle::new(p.px(11.), 400.))
+                    .color(p.fg_muted),
+            )
+            .child(ui::hint("docs", p).opacity(0.7)),
     )
 }
 

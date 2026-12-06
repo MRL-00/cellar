@@ -156,9 +156,7 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
         .on_drop_files(crate::on_open_files)
         .pt(insets.top)
         .child(titlebar)
-        .child(widgets::divider(p))
         .child(body)
-        .child(widgets::divider(p))
         .child(status_bar::render(app, p))
 }
 

@@ -123,6 +123,26 @@ fn has_text(runtime: &Runtime<CellarApp>, needle: &str) -> bool {
     texts(runtime).iter().any(|text| text.contains(needle))
 }
 
+/// The drawn rect of the first element with `key`, for layout assertions.
+fn rect(runtime: &Runtime<CellarApp>, key: &str) -> [f32; 4] {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .map(|element| element.rect)
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
+/// The drawn fill of the first element with `key`.
+fn fill(runtime: &Runtime<CellarApp>, key: &str) -> rune::Color {
+    runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some(key))
+        .map(|element| element.fill)
+        .unwrap_or_else(|| panic!("missing {key}"))
+}
+
 fn key(key: Key) -> KeyEvent {
     KeyEvent {
         key,

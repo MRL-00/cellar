@@ -38,11 +38,19 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
         .pl(titlebar_lead(insets.leading, p.px(10.)))
         .pr(insets.trailing + p.px(10.))
         .fill(p.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.grid_line)
         .window_drag()
         .on_double_press_tx(|_app: &mut CellarApp, tx: &mut rune::Tx| tx.toggle_maximized());
 
     if let Some(crumbs) = crumbs(app) {
         bar = bar
+            .child(
+                el().mx(p.px(4.))
+                    .h(p.px(16.))
+                    .w(1.0)
+                    .fill(p.border)
+                    .a11y_hidden(),
+            )
             .child(connection_crumb(&crumbs.connection, p))
             .child(separator(p))
             .child(database_crumb(app, &crumbs, layer))
@@ -175,7 +183,7 @@ fn crumb(label: &str, glyph: Option<&'static rune::Icon>, p: &CellarPalette) -> 
         .py(p.px(3.))
         .radius(p.px(4.));
     if let Some(glyph) = glyph {
-        item = item.child(icon(glyph, p.px(12.)).color(p.fg_muted).a11y_hidden());
+        item = item.child(icon(glyph, p.px(12.)).color(p.fg_tertiary).a11y_hidden());
     }
     item.child(
         text(label)
@@ -226,7 +234,8 @@ fn database_crumb(app: &CellarApp, crumbs: &Crumbs, layer: &mut Vec<El>) -> El {
     crumb = crumb
         .key("switch-query-database")
         .cursor(rune::Cursor::Pointer)
-        .hover_fill(p.menu_hover)
+        .hover_fill(p.panel_raised)
+        .help("Switch database")
         .on_any_press(move |app: &mut CellarApp, button, point, _tx| {
             if button != rune::PointerButton::Primary
                 || point.x < 0.0
@@ -251,7 +260,7 @@ fn database_crumb(app: &CellarApp, crumbs: &Crumbs, layer: &mut Vec<El>) -> El {
         )
         .child(
             icon(&CHEVRON_DOWN, p.px(10.))
-                .color(p.fg_muted)
+                .color(p.fg_tertiary)
                 .a11y_hidden(),
         );
 
@@ -302,19 +311,21 @@ fn command_pill(p: &CellarPalette, left: f32) -> El {
         .w(p.px(320.))
         .h(p.px(24.))
         .items_center()
-        .gap(p.px(6.))
-        .px(p.px(7.))
+        .gap(p.px(7.))
+        .px(p.px(8.))
         .radius(p.px(5.))
-        .border(1.0, p.border)
+        .border(1.0, p.border_strong)
         .fill(p.inset)
-        .hover_border(p.border_strong)
+        .hover_border(p.accent.alpha(0.55))
+        .hover_fill(p.panel_muted)
         .no_window_drag()
         .cursor(rune::Cursor::Pointer)
+        .help("Search tables, columns, and queries (⌘K)")
         .on_press(|app: &mut CellarApp| app.toggle_command_palette())
-        .child(icon(&SEARCH, p.px(12.)).color(p.fg_muted).a11y_hidden())
+        .child(icon(&SEARCH, p.px(12.)).color(p.fg_tertiary).a11y_hidden())
         .child(
             text("Search tables, columns, queries…")
-                .font(TextStyle::new(p.px(11.5), 400.))
+                .font(TextStyle::new(p.px(12.), 400.))
                 .color(p.fg_muted)
                 .grow(1.0)
                 .truncate(),
@@ -335,7 +346,7 @@ fn toggle(
     let p = &app.theme.palette;
     row()
         .key(key)
-        .size(p.px(22.), p.px(20.))
+        .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
         .no_window_drag()
@@ -344,12 +355,21 @@ fn toggle(
         } else {
             Color::TRANSPARENT
         })
+        .border(
+            1.0,
+            if active {
+                p.accent.alpha(0.45)
+            } else {
+                p.border
+            },
+        )
         .hover_fill(p.panel_raised)
+        .hover_border(p.border_strong)
         .cursor(rune::Cursor::Pointer)
         .help(tooltip)
         .on_press(on_press)
         .child(
-            icon(glyph, p.px(13.))
+            icon(glyph, p.px(12.))
                 .color(if active { p.accent } else { p.fg_tertiary })
                 .label(label),
         )

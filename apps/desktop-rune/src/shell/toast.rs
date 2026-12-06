@@ -53,7 +53,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> Option<El> {
                         )
                         .child(
                             text(match &version {
-                                Some(version) => format!("Version {version} is ready."),
+                                Some(version) => format!("Version {version} is ready to download."),
                                 None => label.clone(),
                             })
                             .font(k.ty.small)
@@ -64,14 +64,14 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> Option<El> {
                 .child(
                     row()
                         .key("update-toast-dismiss")
-                        .size(p.px(20.), p.px(20.))
+                        .size(p.px(22.), p.px(22.))
                         .center()
                         .radius(p.px(4.))
                         .hover_fill(p.menu_hover)
                         .cursor(rune::Cursor::Pointer)
                         .help("Dismiss")
                         .on_press(|app: &mut CellarApp| app.dismiss_update())
-                        .child(icon(&CLOSE, p.px(11.)).color(p.fg_muted).a11y_hidden()),
+                        .child(icon(&CLOSE, p.px(12.)).color(p.fg_muted).a11y_hidden()),
                 ),
         );
 
@@ -113,7 +113,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> Option<El> {
             text(if installing {
                 "Installing…"
             } else {
-                "View update"
+                "Update"
             })
             .font(TextStyle::new(p.px(11.5), 500.))
             .color(if installing { p.fg_muted } else { p.accent_fg }),

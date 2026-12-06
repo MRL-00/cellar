@@ -13,7 +13,7 @@ use crate::state::CellarApp;
 use crate::theme::CellarPalette;
 
 use super::extras;
-use super::util::{grid_by_key, grid_mut, tab_id_of};
+use super::util::{column_id, grid_by_key, grid_mut, tab_id_of};
 
 const MENU_WIDTH: f32 = 220.0;
 
@@ -322,6 +322,21 @@ fn row_menu(
 // ---------------------------------------------------------------------------------------------
 // Actions shared with the toolbar and the header menu
 // ---------------------------------------------------------------------------------------------
+
+/// A header press: sorts by the column, flipping the direction when it is
+/// already the sort column, then reloads from the first page.
+pub fn toggle_sort(app: &mut CellarApp, key: &str, index: usize) {
+    let current = grid_by_key(app, key)
+        .and_then(|grid| grid.table.sort().map(|(id, dir)| (id.to_owned(), dir)));
+    let direction = match current {
+        Some((id, dir)) if id == column_id(index) => match dir {
+            SortDir::Ascending => SortDirection::Desc,
+            SortDir::Descending => SortDirection::Asc,
+        },
+        _ => SortDirection::Asc,
+    };
+    set_sort(app, key, &column_id(index), direction);
+}
 
 /// Sets the grid's sort (or clears it with `direction == None`) and reloads.
 pub fn set_sort(app: &mut CellarApp, key: &str, column: &str, direction: SortDirection) {

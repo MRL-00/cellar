@@ -88,7 +88,7 @@ pub(super) fn connection_import(app: &CellarApp, p: &CellarPalette, vp: Viewport
         for (index, candidate) in import.candidates.iter().enumerate() {
             let conflict = candidate.conflict;
             let folder = candidate.folder.clone();
-            let mut entry = row()
+            let entry = row()
                 .key(format!("import-candidate-{index}"))
                 .w_full()
                 .items_center()
@@ -111,20 +111,68 @@ pub(super) fn connection_import(app: &CellarApp, p: &CellarPalette, vp: Viewport
                         .key(format!("import-toggle-{index}")),
                 )
                 .child(
-                    text(format!(
-                        "{} · {}",
-                        candidate.config.engine.as_str(),
-                        candidate.config.host
-                    ))
-                    .font(TextStyle::new(p.px(11.), 400.).mono())
-                    .color(p.fg_muted),
+                    row()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .items_center()
+                        .gap(p.px(6.))
+                        .child(
+                            text(format!(
+                                "{} · {}:{}",
+                                candidate.config.engine.as_str(),
+                                candidate.config.host,
+                                candidate.config.port
+                            ))
+                            .font(TextStyle::new(p.px(11.), 400.).mono())
+                            .color(p.fg_muted),
+                        )
+                        .children(folder.map(|folder| {
+                            ui::pill(format!("in {folder}"), p.fg_secondary, p.panel_raised, p)
+                        }))
+                        .children(
+                            conflict
+                                .then(|| ui::pill("overwrites existing", p.warn, p.warn_soft, p)),
+                        ),
+                )
+                // The imported file has no database/user password, so both are
+                // editable here and written through the same save path.
+                .child(
+                    row().w(p.px(130.)).shrink_by(0.0).child(ui::field_box(
+                        ui::input(&candidate.database, "database", true, p)
+                            .on_edit(move |app: &mut CellarApp| {
+                                &mut app
+                                    .modals
+                                    .connection_import
+                                    .as_mut()
+                                    .expect("import")
+                                    .candidates[index]
+                                    .database
+                            })
+                            .build(k)
+                            .key(format!("import-database-{index}"))
+                            .grow(1.0),
+                        p,
+                    )),
+                )
+                .child(
+                    row().w(p.px(150.)).shrink_by(0.0).child(ui::field_box(
+                        ui::input(&candidate.password, "password (optional)", true, p)
+                            .secure()
+                            .on_edit(move |app: &mut CellarApp| {
+                                &mut app
+                                    .modals
+                                    .connection_import
+                                    .as_mut()
+                                    .expect("import")
+                                    .candidates[index]
+                                    .password
+                            })
+                            .build(k)
+                            .key(format!("import-password-{index}"))
+                            .grow(1.0),
+                        p,
+                    )),
                 );
-            if let Some(folder) = folder {
-                entry = entry.child(ui::pill(folder, p.fg_secondary, p.panel_raised, p));
-            }
-            if conflict {
-                entry = entry.child(ui::pill("exists", p.warn, p.warn_soft, p));
-            }
             list = list.child(entry);
         }
         body = body.child(ui::list(320.0, p, list));
@@ -209,8 +257,13 @@ fn import_selected(app: &mut CellarApp) {
     let mut pending: Vec<(ConnectionConfig, ConnectionSecrets)> = Vec::new();
     for row in state.candidates.iter().filter(|row| row.selected) {
         let password = row.password.text.trim();
+        let database = row.database.text.trim();
+        let mut config = row.config.clone();
+        if !database.is_empty() {
+            config.database = database.to_owned();
+        }
         pending.push((
-            row.config.clone(),
+            config,
             ConnectionSecrets {
                 password: (!password.is_empty()).then(|| password.to_owned()),
                 ..ConnectionSecrets::default()

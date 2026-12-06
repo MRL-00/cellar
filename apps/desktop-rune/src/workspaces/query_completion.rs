@@ -168,7 +168,7 @@ fn kind_badge(kind: Option<CompletionKind>) -> (&'static str, fn(&CellarPalette)
 /// One menu row: badge, label prefix highlight, and the detail text.
 fn item_row(index: usize, item: &CompletionItem, selected: bool, p: &CellarPalette, k: &Kit) -> El {
     let (badge, tint) = kind_badge(item.kind);
-    let mut row = row()
+    let mut element = row()
         .key(format!("completion-{index}"))
         .w_full()
         .h(p.px(ROW_HEIGHT))
@@ -176,28 +176,26 @@ fn item_row(index: usize, item: &CompletionItem, selected: bool, p: &CellarPalet
         .gap(p.px(6.))
         .px(p.px(6.))
         .radius(p.px(3.))
-        .fill(if selected {
-            p.accent_soft
-        } else {
-            p.panel_raised
-        })
-        .hover_fill(p.menu_hover)
-        .child(
-            row()
-                .w(p.px(26.))
-                .h(p.px(14.))
-                .center()
-                .radius(p.px(2.))
-                .fill(p.panel_muted)
-                .child(
-                    text(badge)
-                        .font(TextStyle::new(p.px(9.), 600.).mono())
-                        .color(tint(p)),
-                ),
-        );
+        .hover_fill(p.menu_hover);
+    if selected {
+        element = element.fill(p.accent_soft).border(1.0, p.accent);
+    }
+    element = element.child(
+        row()
+            .w(p.px(26.))
+            .h(p.px(14.))
+            .center()
+            .radius(p.px(2.))
+            .fill(p.panel_muted)
+            .child(
+                text(badge)
+                    .font(TextStyle::new(p.px(9.), 600.).mono())
+                    .color(tint(p)),
+            ),
+    );
     let prefix = item.filter_text.as_deref().unwrap_or_default();
     if prefix.is_empty() {
-        row = row.child(text(item.label.clone()).font(k.ty.mono).color(if selected {
+        element = element.child(text(item.label.clone()).font(k.ty.mono).color(if selected {
             p.fg
         } else {
             p.fg_secondary
@@ -208,7 +206,7 @@ fn item_row(index: usize, item: &CompletionItem, selected: bool, p: &CellarPalet
             .get(prefix.len()..)
             .unwrap_or_default()
             .to_owned();
-        row = row
+        element = element
             .child(
                 text(prefix.to_owned())
                     .font(TextStyle::new(p.px(12.), 600.).mono())
@@ -220,7 +218,8 @@ fn item_row(index: usize, item: &CompletionItem, selected: bool, p: &CellarPalet
                 p.fg_muted
             }));
     }
-    row.child(rune::el().grow(1.0))
+    element
+        .child(rune::el().grow(1.0))
         .children(item.detail.as_ref().map(|detail| {
             text(detail.clone())
                 .font(TextStyle::new(p.px(10.5), 400.))

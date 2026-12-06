@@ -62,6 +62,21 @@ fn the_bottom_header_shows_all_six_tabs_with_badges() {
 }
 
 #[test]
+fn the_header_is_the_gpui_28pt_strip() {
+    let (app, _) = panel_app(BottomPanelTabChoice::Messages);
+    let runtime = render(app);
+    let header = rect(&runtime, "bottom-panel-header");
+    assert!(
+        (26.0..32.0).contains(&header[3]),
+        "header is a 28pt strip, got {}",
+        header[3]
+    );
+    assert!(runtime.find("bottom-breadcrumb").is_some());
+    assert!(has_text(&runtime, "Collapse"));
+    assert!(has_text(&runtime, "Execution Plan"));
+}
+
+#[test]
 fn messages_tab_reports_the_last_run() {
     let (app, _) = panel_app(BottomPanelTabChoice::Messages);
     let runtime = render(app);

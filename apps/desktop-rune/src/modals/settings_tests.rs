@@ -163,3 +163,83 @@ fn the_ai_settings_expose_real_save_and_clear_key_controls() {
         "the section reports the keychain state: {labels:?}"
     );
 }
+
+/// Every text the last frame painted, for label assertions.
+fn texts(runtime: &Runtime<CellarApp>) -> Vec<String> {
+    runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .collect()
+}
+
+#[test]
+fn the_ai_section_offers_every_provider_and_the_key_controls() {
+    let mut app = app_with(Vec::new());
+    app.open_settings(cellar_app_core::domain::settings_search::SettingsCategory::Ai);
+    let runtime = render(app);
+
+    // Six provider cards, as the GPUI client shows them; the three with no
+    // transport are drawn disabled rather than hidden.
+    for key in [
+        "settings-provider-Google",
+        "settings-provider-Anthropic",
+        "settings-provider-OpenAI",
+        "settings-provider-DeepSeek",
+        "settings-provider-Local",
+        "settings-provider-Custom",
+    ] {
+        assert!(runtime.find(key).is_some(), "{key} is in the AI section");
+    }
+    for key in [
+        "settings-ai-key",
+        "settings-ai-refresh",
+        "settings-ai-clear-thread",
+        "settings-ai-clear-key",
+    ] {
+        assert!(runtime.find(key).is_some(), "{key} is in the AI section");
+    }
+    let labels = texts(&runtime);
+    assert!(
+        labels.iter().any(|label| label == "soon"),
+        "unavailable providers advertise themselves: {labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Add an API key above to discover available models."),
+        "the empty model list explains itself: {labels:?}"
+    );
+}
+
+#[test]
+fn the_keymap_section_lists_every_group_and_shortcut() {
+    let mut app = app_with(Vec::new());
+    app.open_settings(cellar_app_core::domain::settings_search::SettingsCategory::Keymap);
+    let runtime = render(app);
+
+    for key in [
+        "settings-keymap-preset-Cellar",
+        "settings-keymap-preset-DataGrip",
+        "settings-keymap-preset-VS Code",
+        "settings-keymap-preset-Linear",
+    ] {
+        assert!(runtime.find(key).is_some(), "{key} is in the preset track");
+    }
+    let labels = texts(&runtime);
+    for expected in [
+        "Workspace",
+        "Editor",
+        "Grid",
+        "Command palette",
+        "Close tab",
+        "Show schema for symbol",
+        "Revert all pending",
+        "Set NULL",
+    ] {
+        assert!(
+            labels.iter().any(|label| label == expected),
+            "{expected} is listed: {labels:?}"
+        );
+    }
+}

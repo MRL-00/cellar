@@ -84,7 +84,17 @@ pub fn column_type_icon(
     }
     let data_type = data_type.to_ascii_lowercase();
     let icon = if [
-        "int", "serial", "numeric", "decimal", "real", "double", "float", "uuid",
+        "int",
+        "serial",
+        "numeric",
+        "decimal",
+        "real",
+        "double",
+        "float",
+        "money",
+        "uuid",
+        "uniqueidentifier",
+        "guid",
     ]
     .iter()
     .any(|kind| data_type.contains(kind))
@@ -92,7 +102,11 @@ pub fn column_type_icon(
         "icons/type-hash.svg"
     } else if ["date", "time"].iter().any(|kind| data_type.contains(kind)) {
         "icons/type-calendar.svg"
-    } else if data_type.contains("bool") {
+    } else if data_type.contains("bool")
+        || data_type == "bit"
+        || data_type == "bitn"
+        || data_type.starts_with("bit(")
+    {
         "icons/type-bool.svg"
     } else if ["json", "object", "array", "map"]
         .iter()

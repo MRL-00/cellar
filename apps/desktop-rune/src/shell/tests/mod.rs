@@ -305,6 +305,28 @@ fn empty_state_fills_the_window_below_the_titlebar() {
     assert!((empty[0] + empty[2] - DEFAULT_SIZE.0).abs() < 1.0);
 }
 
+#[test]
+fn empty_state_welcome_card_matches_the_gpui_metrics() {
+    let runtime = runtime(crate::tests::headless());
+    let p = runtime.state.theme.palette;
+    let card = rect(&runtime, "empty-welcome-card");
+    assert!(
+        card[2] <= p.px(540.) + 0.5,
+        "card width {} exceeds 540 points",
+        card[2]
+    );
+    assert!(
+        card[2] > p.px(400.),
+        "card is not drawn at its designed width"
+    );
+    assert!(card[3] > p.px(300.), "card height {}", card[3]);
+    // Centred in the pane below the titlebar.
+    let empty = rect(&runtime, "empty-state");
+    let left = card[0] - empty[0];
+    let right = empty[0] + empty[2] - (card[0] + card[2]);
+    assert!((left - right).abs() < 1.0, "card is not centred");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Status bar and toast
 // ---------------------------------------------------------------------------------------------
@@ -432,8 +454,8 @@ fn update_toast_offers_view_and_dismiss() {
         "toast width {}",
         toast[2]
     );
-    assert!(has_text(&runtime, "View update"));
-    assert!(has_text(&runtime, "Version 1.2.0 is ready."));
+    assert!(has_text(&runtime, "Update"));
+    assert!(has_text(&runtime, "Version 1.2.0 is ready to download."));
 
     runtime.click("update-toast-dismiss");
     runtime.frame(0.0);

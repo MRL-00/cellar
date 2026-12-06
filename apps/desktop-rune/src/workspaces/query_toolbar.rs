@@ -125,11 +125,22 @@ impl QueryView<'_> {
                 },
             ))
             .child(
-                action(icon_action("query-wrap", &WRAP, p), wrap, move |app| {
-                    let editor = app.query_editor_mut(id);
-                    editor.wrap = !editor.wrap;
-                })
-                .children(wrap.then(|| el().w(1.).h(p.px(12.)).fill(p.accent))),
+                row()
+                    .key("query-wrap")
+                    .size(p.px(22.), p.px(22.))
+                    .center()
+                    .radius(p.px(4.))
+                    .fill(if wrap { p.accent_soft } else { p.panel })
+                    .hover_fill(p.panel_raised)
+                    .on_press(move |app: &mut CellarApp| {
+                        let editor = app.query_editor_mut(id);
+                        editor.wrap = !editor.wrap;
+                    })
+                    .child(
+                        icon(&WRAP, p.px(12.))
+                            .color(if wrap { p.accent } else { p.fg_muted })
+                            .a11y_hidden(),
+                    ),
             )
             .child(action(
                 icon_action("query-explain", &TREE, p),
@@ -181,7 +192,7 @@ impl QueryView<'_> {
                     .items_center()
                     .gap(p.px(6.))
                     .child(
-                        text("statement")
+                        text("statement under cursor:")
                             .font(TextStyle::new(p.px(10.5), 400.))
                             .color(p.fg_muted),
                     )

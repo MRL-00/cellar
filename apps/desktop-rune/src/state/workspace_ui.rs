@@ -31,6 +31,15 @@ pub fn tab_key(id: u64) -> String {
     id.to_string()
 }
 
+/// One armed quick-filter deadline: when it applies and for which text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuickFilterDeadline {
+    /// Frame-clock seconds at which the filter applies.
+    pub due: f64,
+    /// The text the deadline was armed for. A newer keystroke re-arms it.
+    pub text: String,
+}
+
 /// The grid, filter bar, and popovers of one table tab.
 pub struct TableGridState {
     /// Retained Rune table: sort indicator, widths, hidden columns, selection.
@@ -53,6 +62,11 @@ pub struct TableGridState {
     pub quick_filter: TextEdit,
     pub quick_filter_column: usize,
     pub quick_filter_pending: bool,
+    /// The quick-filter text the loaded page was browsed with, so the debounce
+    /// in [`crate::state::quick_filter`] never reissues an unchanged filter.
+    pub quick_filter_applied: String,
+    /// The pending debounced quick-filter apply, if one is armed.
+    pub quick_filter_due: Option<QuickFilterDeadline>,
 
     /// Structured filter composer draft.
     pub filter_value: TextEdit,
@@ -103,6 +117,8 @@ impl TableGridState {
             quick_filter: TextEdit::new(""),
             quick_filter_column: 0,
             quick_filter_pending: false,
+            quick_filter_applied: String::new(),
+            quick_filter_due: None,
             filter_value: TextEdit::new(""),
             filter_column: 0,
             filter_operator: TableFilterOperator::Equals,
@@ -132,6 +148,7 @@ impl TableGridState {
     pub fn load(&mut self, result: &QueryResult) {
         self.columns = result.columns.clone();
         self.rows = result.rows.clone();
+        self.quick_filter_due = None;
         if let Some(grid) = self.grid.as_mut() {
             // Pending edits survive a paging reload only through an explicit commit.
             grid.clear();
@@ -146,7 +163,12 @@ impl TableGridState {
         self.rows.extend_from_slice(rows);
     }
 
-    /// The grid's current rows, as the diff builder and cell formatters take them.
+    /// The grid's current rows, as the diff builder, exports, and cell
+    /// formatters take them.
+    ///
+    /// Exports render from this, so the summary's truncation flag, affected-row
+    /// count, and total row count must survive a page load: a bounded export of
+    /// a truncated page has to say so.
     pub fn to_result(&self) -> QueryResult {
         QueryResult {
             columns: self.columns.clone(),
@@ -155,7 +177,10 @@ impl TableGridState {
             notice_capture: cellar_core::query::NoticeCapture::unsupported(
                 "not captured for retained grid state",
             ),
-            rows_affected: None,
+            rows_affected: self
+                .summary
+                .as_ref()
+                .and_then(|summary| summary.rows_affected),
             duration_ms: self
                 .summary
                 .as_ref()
@@ -172,6 +197,7 @@ impl TableGridState {
         self.columns.clear();
         self.rows.clear();
         self.summary = None;
+        self.quick_filter_due = None;
         self.inline_edit = None;
         self.editing_cell = None;
         self.focused_cell = None;

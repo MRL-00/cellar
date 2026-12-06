@@ -4,7 +4,7 @@
 use cellar_app_core::grid::editing::EditableGrid;
 use cellar_app_core::session::BottomPanelTab;
 
-use super::{AppEvent, resume_table_loads};
+use super::{AppEvent, apply_ai, resume_table_loads};
 use crate::state::CellarApp;
 use crate::state::modals::{ConfirmAction, ConfirmDialogState, SshRetry, SshTrustPrompt};
 use crate::state::workspace_ui::{TableGridState, tab_key};
@@ -59,21 +59,25 @@ pub(super) fn apply(app: &mut CellarApp, event: AppEvent) -> bool {
         AppEvent::FindUsagesFinished { generation, result } => {
             find_usages_finished(app, generation, result)
         }
-        AppEvent::AiModelsLoaded { models } => ai_models(app, models),
-        AppEvent::AiKeySaved { provider, result } => ai_key_saved(app, provider, result),
-        AppEvent::AiKeyDeleted { provider, result } => ai_key_deleted(app, provider, result),
-        AppEvent::AiKeyStatus { provider, result } => ai_key_status(app, provider, result),
+        AppEvent::AiModelsLoaded { models } => apply_ai::ai_models(app, models),
+        AppEvent::AiKeySaved { provider, result } => apply_ai::ai_key_saved(app, provider, result),
+        AppEvent::AiKeyDeleted { provider, result } => {
+            apply_ai::ai_key_deleted(app, provider, result)
+        }
+        AppEvent::AiKeyStatus { provider, result } => {
+            apply_ai::ai_key_status(app, provider, result)
+        }
         AppEvent::SchemaSnapshotSaved { result } => schema_snapshot_saved(app, result),
-        AppEvent::AiChunk { generation, text } => ai_chunk(app, generation, text),
+        AppEvent::AiChunk { generation, text } => apply_ai::ai_chunk(app, generation, text),
         AppEvent::AiFinished {
             generation,
             text,
             total_tokens,
-        } => ai_finished(app, generation, text, total_tokens),
+        } => apply_ai::ai_finished(app, generation, text, total_tokens),
         AppEvent::AiError {
             generation,
             message,
-        } => ai_error(app, generation, message),
+        } => apply_ai::ai_error(app, generation, message),
         AppEvent::SshTrustPrompt {
             connection_id,
             revision,
@@ -217,15 +221,31 @@ fn table_page(
             {
                 return false;
             }
-            let editable = app.table_target(tab_id).and_then(|target| {
-                let table = app.model.table(&target)?.clone();
+            let target = app.table_target(tab_id);
+            let table = target
+                .as_ref()
+                .and_then(|target| app.model.table(target).cloned());
+            // SQL Server (and other wire protocols) can only report a
+            // `guid`/`bitn`/`nvarchar` family for a result column. The catalog
+            // knows the exact type and nullability, so fold it in before the
+            // grid, its editors, and the export path see the columns.
+            let mut result = result;
+            crate::state::metadata::enrich_columns(&mut result.columns, table.as_ref());
+            let summary = cellar_core::query::QueryResultSummary {
+                notices: result.notices.clone(),
+                notice_capture: result.notice_capture.clone(),
+                rows_affected: result.rows_affected,
+                duration_ms: result.duration_ms,
+                truncated: result.truncated,
+                total_rows: result.total_rows,
+                row_count: result.rows.len() as u64,
+            };
+            let editable = target.zip(table).map(|(target, table)| {
                 let engine = app
                     .connection(&target.connection_id)
                     .map(|config| config.engine)
                     .unwrap_or(cellar_core::driver::Engine::Postgres);
-                Some(EditableGrid::new_with_source_engine(
-                    target, table, &result, engine,
-                ))
+                EditableGrid::new_with_source_engine(target, table, &result, engine)
             });
             let grid = app
                 .table_grids
@@ -233,7 +253,11 @@ fn table_page(
                 .or_insert_with(|| TableGridState::new(format!("grid-{tab_id}")));
             grid.columns = result.columns.clone();
             grid.rows = result.rows.clone();
-            grid.summary = None;
+            // The export path renders from this summary, so truncation and the
+            // server total survive the page load.
+            grid.summary = Some(summary);
+            grid.quick_filter_applied = grid.quick_filter.text.trim().to_owned();
+            grid.quick_filter_due = None;
             grid.grid = editable;
             grid.loading = false;
             grid.error = None;
@@ -251,8 +275,10 @@ fn table_page(
                 .or_insert_with(|| TableGridState::new(format!("grid-{tab_id}")));
             grid.loading = false;
             grid.error = Some(error);
+            grid.quick_filter_due = None;
         }
     }
+    app.sync_structure_info();
     true
 }
 
@@ -267,6 +293,33 @@ fn query_chunk(
     };
     if editor.generation != generation {
         return false;
+    }
+    let first_page = editor.result.columns.is_empty();
+    let mut page = page;
+    if first_page {
+        // A `select *`-shaped result set carries no catalog identity. Where the
+        // shape matches exactly one relation, the catalog's exact types replace
+        // the driver's generic ones (SQL Server reports `guid`/`bitn`).
+        let target = app
+            .model
+            .tabs()
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .and_then(|tab| match &tab.kind {
+                cellar_app_core::model::TabKind::Query { target, .. } => {
+                    Some((target.connection_id.clone(), target.database.clone()))
+                }
+                _ => None,
+            });
+        if let Some((connection_id, database)) = target
+            && let Some(catalog) = crate::state::metadata::infer_relation(
+                app.model.databases(&connection_id),
+                &database,
+                &page.columns,
+            )
+        {
+            crate::state::metadata::enrich_from_columns(&mut page.columns, Some(catalog));
+        }
     }
     let row_count = page.rows.len() as u64;
     let key = tab_key(tab_id);
@@ -478,83 +531,6 @@ fn find_usages_finished(
     true
 }
 
-fn ai_models(
-    app: &mut CellarApp,
-    result: Result<Vec<cellar_app_core::domain::ai_config::AiModel>, String>,
-) -> bool {
-    app.ai.models_loading = false;
-    match result {
-        Ok(models) => {
-            let current = app.ai.config.model_id.clone();
-            app.ai.config.model_id =
-                cellar_app_core::domain::ai_config::reconcile_model_id(&models, current.as_deref());
-            app.ai.models = models;
-            app.ai.error = None;
-        }
-        Err(error) => app.ai.error = Some(error),
-    }
-    true
-}
-
-fn ai_key_saved(app: &mut CellarApp, provider: String, result: Result<(), String>) -> bool {
-    app.ai.models_loading = false;
-    // A result for a provider the user switched away from is stale.
-    if provider != app.ai.config.provider.id() {
-        return false;
-    }
-    match result {
-        Ok(()) => {
-            app.ai.configured = true;
-            app.ai.error = None;
-            if let Some(settings) = app.modals.settings.as_mut() {
-                settings.ai_key.replace_text(String::new());
-                settings.ai_message = Some(Ok(format!("Key saved for {provider}")));
-            }
-            app.refresh_ai_models();
-        }
-        Err(error) => {
-            app.ai.error = Some(error.clone());
-            if let Some(settings) = app.modals.settings.as_mut() {
-                settings.ai_message = Some(Err(error));
-            }
-        }
-    }
-    true
-}
-
-fn ai_key_deleted(app: &mut CellarApp, provider: String, result: Result<(), String>) -> bool {
-    if provider != app.ai.config.provider.id() {
-        return false;
-    }
-    match result {
-        Ok(()) => {
-            app.ai.configured = false;
-            if let Some(settings) = app.modals.settings.as_mut() {
-                settings.ai_message = Some(Ok(format!("Key removed for {provider}")));
-            }
-        }
-        Err(error) => {
-            if let Some(settings) = app.modals.settings.as_mut() {
-                settings.ai_message = Some(Err(error));
-            }
-        }
-    }
-    true
-}
-
-fn ai_key_status(app: &mut CellarApp, provider: String, result: Result<bool, String>) -> bool {
-    if provider != app.ai.config.provider.id() {
-        return false;
-    }
-    match result {
-        Ok(configured) if app.ai.configured != configured => {
-            app.ai.configured = configured;
-            true
-        }
-        _ => false,
-    }
-}
-
 fn schema_snapshot_saved(app: &mut CellarApp, result: Result<String, String>) -> bool {
     if let Some(dialog) = app.modals.schema_compare.as_mut() {
         dialog.busy = false;
@@ -573,67 +549,6 @@ fn schema_snapshot_saved(app: &mut CellarApp, result: Result<String, String>) ->
             }
         }
     }
-    true
-}
-
-fn ai_chunk(app: &mut CellarApp, generation: u64, text: String) -> bool {
-    if app.ai.generation != generation {
-        return false;
-    }
-    let index = match app.ai.streaming_message {
-        Some(index) => index,
-        None => return false,
-    };
-    match app.ai.messages.get_mut(index) {
-        Some(message) => message.content.push_str(&text),
-        None => {
-            app.ai
-                .messages
-                .push(cellar_app_core::domain::ai_message::AiMessage {
-                    role: cellar_app_core::domain::ai_message::AiRole::Model,
-                    content: text,
-                    api_content: None,
-                    error: false,
-                    total_tokens: None,
-                    model: None,
-                });
-        }
-    }
-    app.panels.ai_panel_open = true;
-    true
-}
-
-fn ai_finished(
-    app: &mut CellarApp,
-    generation: u64,
-    text: String,
-    total_tokens: Option<u64>,
-) -> bool {
-    if app.ai.generation != generation {
-        return false;
-    }
-    app.ai.streaming = false;
-    let index = app.ai.streaming_message.take();
-    if let Some(message) = index.and_then(|index| app.ai.messages.get_mut(index)) {
-        message.content = text;
-        message.total_tokens = total_tokens;
-        message.model = app.ai.config.model_id.clone();
-    }
-    true
-}
-
-fn ai_error(app: &mut CellarApp, generation: u64, message: String) -> bool {
-    if app.ai.generation != generation {
-        return false;
-    }
-    app.ai.streaming = false;
-    if let Some(index) = app.ai.streaming_message.take()
-        && let Some(entry) = app.ai.messages.get_mut(index)
-    {
-        entry.content = message.clone();
-        entry.error = true;
-    }
-    app.ai.error = Some(message);
     true
 }
 
