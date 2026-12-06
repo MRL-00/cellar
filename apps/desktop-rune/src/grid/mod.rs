@@ -20,6 +20,7 @@ mod menus;
 mod rich;
 mod util;
 mod view;
+mod widths;
 
 use rune::{Cx, El, TextStyle, col, row, text};
 

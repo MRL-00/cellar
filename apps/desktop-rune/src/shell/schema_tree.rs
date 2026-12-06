@@ -384,7 +384,7 @@ fn render_row(
     keys: Rc<Vec<String>>,
     index: usize,
 ) -> El {
-    let indent = p.px(14. + node_row.depth * 12.);
+    let indent = p.px(18. + node_row.depth * 12.);
 
     match &node_row.kind {
         Kind::Info {
@@ -442,6 +442,7 @@ fn render_row(
                 format!("{visible}/{total} schemas")
             };
             let mut element = tree_row(p, indent, node_row, index)
+                .hover_group()
                 .child(twisty(app, *expanded, true))
                 .child(
                     icon(&DATABASE, p.px(12.))
@@ -464,6 +465,7 @@ fn render_row(
                         .size(p.px(18.), p.px(18.))
                         .center()
                         .radius(p.px(3.))
+                        .group_opacity(0.0, 1.0)
                         .hover_fill(p.panel_raised)
                         .cursor(rune::Cursor::Pointer)
                         .help("Choose visible schemas")
@@ -651,7 +653,7 @@ fn pill(p: &CellarPalette, label: impl Into<String>) -> El {
         .child(
             text(label.into())
                 .font(TextStyle::new(p.px(10.), 400.))
-                .color(p.fg_secondary),
+                .color(p.fg_muted),
         )
 }
 

@@ -193,7 +193,7 @@ pub fn data_grid(app: &CellarApp, grid: &TableGridState) -> El {
         .min_h(0.0)
         .min_w(0.0)
         .fill(p.panel)
-        .font(TextStyle::new(p.px(12.), 400.).mono())
+        .font(TextStyle::new(p.px(13.), 400.).mono())
         .on_key(move |app: &mut CellarApp, event: &KeyEvent, tx: &mut Tx| {
             super::editing::handle_key(app, &grid_key, event, tx)
         })

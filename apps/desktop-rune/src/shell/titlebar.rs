@@ -60,7 +60,8 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
         bar = bar.child(text("Cellar").font(k.ty.small).color(p.fg_secondary));
     }
 
-    let pill_left = ((width - p.px(20.) - p.px(320.)) / 2.0).max(0.0);
+    // GPUI centres the palette pill on the bar itself: `left: 50%`, `ml(-160)`.
+    let pill_left = ((width - p.px(320.)) / 2.0).max(0.0);
     bar = bar
         .child(el().grow(1.0))
         .child(command_pill(p, pill_left))
@@ -99,7 +100,7 @@ pub fn render(app: &CellarApp, cx: &mut Cx<CellarApp>, layer: &mut Vec<El>) -> E
             },
         ))
         .child(
-            el().mx(p.px(3.))
+            el().mx(p.px(2.))
                 .h(p.px(16.))
                 .w(1.0)
                 .fill(p.border)
@@ -209,7 +210,7 @@ fn database_crumb(app: &CellarApp, crumbs: &Crumbs, layer: &mut Vec<El>) -> El {
         .and_then(|engine| rune::color::hex(cellar_app_core::theme_tokens::engine_color(engine)))
         .unwrap_or(p.accent);
     let mut crumb = row()
-        .max_w(p.px(150.))
+        .max_w(p.px(130.))
         .items_center()
         .gap(p.px(5.))
         .px(p.px(6.))
@@ -293,9 +294,7 @@ fn database_crumb(app: &CellarApp, crumbs: &Crumbs, layer: &mut Vec<El>) -> El {
 }
 
 fn context_crumb(crumbs: &Crumbs, p: &CellarPalette) -> El {
-    crumb(&crumbs.context, Some(crumbs.context_icon), p)
-        .key("titlebar-context")
-        .max_w(p.px(160.))
+    crumb(&crumbs.context, Some(crumbs.context_icon), p).key("titlebar-context")
 }
 
 fn separator(p: &CellarPalette) -> El {
@@ -311,18 +310,17 @@ fn command_pill(p: &CellarPalette, left: f32) -> El {
         .w(p.px(320.))
         .h(p.px(24.))
         .items_center()
-        .gap(p.px(7.))
+        .gap(p.px(8.))
         .px(p.px(8.))
         .radius(p.px(5.))
-        .border(1.0, p.border_strong)
+        .border(1.0, p.border)
         .fill(p.inset)
-        .hover_border(p.accent.alpha(0.55))
-        .hover_fill(p.panel_muted)
+        .hover_border(p.border_strong)
         .no_window_drag()
         .cursor(rune::Cursor::Pointer)
         .help("Search tables, columns, and queries (⌘K)")
         .on_press(|app: &mut CellarApp| app.toggle_command_palette())
-        .child(icon(&SEARCH, p.px(12.)).color(p.fg_tertiary).a11y_hidden())
+        .child(icon(&SEARCH, p.px(12.)).color(p.fg_muted).a11y_hidden())
         .child(
             text("Search tables, columns, queries…")
                 .font(TextStyle::new(p.px(12.), 400.))
@@ -344,33 +342,28 @@ fn toggle(
     on_press: impl Fn(&mut CellarApp) + 'static,
 ) -> El {
     let p = &app.theme.palette;
+    // A borderless ghost toggle, as GPUI renders the panel buttons: a soft accent
+    // wash while the panel is open, a raised wash on hover, and no box of any kind.
     row()
         .key(key)
         .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
         .no_window_drag()
+        .hover_group()
         .fill(if active {
             p.accent_soft
         } else {
             Color::TRANSPARENT
         })
-        .border(
-            1.0,
-            if active {
-                p.accent.alpha(0.45)
-            } else {
-                p.border
-            },
-        )
         .hover_fill(p.panel_raised)
-        .hover_border(p.border_strong)
         .cursor(rune::Cursor::Pointer)
         .help(tooltip)
         .on_press(on_press)
         .child(
             icon(glyph, p.px(12.))
                 .color(if active { p.accent } else { p.fg_tertiary })
+                .group_color(p.fg)
                 .label(label),
         )
 }

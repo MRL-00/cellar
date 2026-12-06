@@ -18,40 +18,44 @@ fn ai_app() -> CellarApp {
 }
 
 #[test]
-fn ai_drawer_renders_the_header_composer_and_context_chip() {
+fn ai_drawer_renders_the_header_context_strip_and_composer() {
     let runtime = render(ai_app());
     for key in [
         "ai-panel",
         "ai-header",
-        "ai-provider",
-        "ai-model",
         "ai-context",
         "ai-close",
+        "ai-empty",
         "ai-transcript",
         "ai-composer",
+        "ai-composer-box",
         "ai-composer-input",
+        "ai-model",
+        "ai-composer-access",
         "ai-send",
     ] {
         assert!(runtime.find(key).is_some(), "missing {key}");
     }
-    assert!(has_text(&runtime, "Google"));
+    // The assistant names itself at every width; the context strip carries the
+    // chips a send would use.
+    assert!(has_text(&runtime, "AI Assistant"));
+    assert!(has_text(&runtime, "Context"));
+    assert!(has_text(&runtime, "schema"));
+    assert!(runtime.find("ai-context-chip-schema-public").is_some());
     assert!(has_text(&runtime, "gemini-pro"));
-    assert!(has_text(&runtime, "1 table"));
-    assert!(!has_text(&runtime, "0 tables"));
     assert!(has_text(&runtime, "Read-only"));
-    assert!(runtime.find("ai-composer-box").is_some());
 }
 
 #[test]
-fn the_context_chip_counts_the_live_schema_before_any_send() {
-    // No `context_preview` at all: the chip still reports the tables the next
+fn the_context_strip_counts_the_live_schema_before_any_send() {
+    // No `context_preview` at all: the strip still reports the schema the next
     // request would send, computed from the model.
     let mut app = app_with_query("select id from users").0;
     app.panels.ai_panel_open = true;
     app.ai.context_preview.clear();
     app.ai.context_chips.clear();
     let runtime = render(app);
-    assert!(has_text(&runtime, "1 table"));
+    assert!(runtime.find("ai-context-chip-schema-public").is_some());
 }
 
 #[test]
@@ -81,6 +85,8 @@ fn the_header_stays_inside_the_drawer_at_every_width() {
             close[0] + close[2] <= panel[0] + panel[2] + 0.5,
             "close button runs past the drawer at {width}pt"
         );
+        // The title is never dropped, however narrow the drawer gets.
+        assert!(has_text(&runtime, "AI Assistant"));
         assert!(runtime.find("ai-context").is_some());
         let model = rect(&runtime, "ai-model");
         assert!(
@@ -95,12 +101,32 @@ fn the_header_stays_inside_the_drawer_at_every_width() {
 }
 
 #[test]
-fn an_empty_transcript_offers_starter_prompts() {
+fn the_empty_state_is_centred_and_offers_one_configure_pill() {
     let runtime = render(ai_app());
     assert!(runtime.find("ai-empty").is_some());
-    assert!(runtime.find("ai-starter-Explain this schema").is_some());
     assert!(has_text(&runtime, "Ask Cellar AI"));
     assert!(has_text(&runtime, "Configure a provider"));
+    // No starter prompt boxes while unconfigured, as GPUI shows none.
+    assert!(!has_text(&runtime, "Explain this schema"));
+    assert!(!has_text(&runtime, "Write a query"));
+
+    // The state sits in the middle of the space left between strip and
+    // composer, not against the top of the panel.
+    let band = rect(&runtime, "ai-messages");
+    let empty = rect(&runtime, "ai-empty");
+    let band_center = band[1] + band[3] / 2.0;
+    let empty_center = empty[1] + empty[3] / 2.0;
+    assert!(
+        (band_center - empty_center).abs() <= 5.0,
+        "the empty state is not centred: band {band_center}, empty {empty_center}"
+    );
+
+    // Once a key and model are in place the pill is gone.
+    let mut app = runtime.state;
+    app.panels.ai_panel_open = true;
+    app.ai.configured = true;
+    let runtime = render(app);
+    assert!(!has_text(&runtime, "Configure a provider"));
 }
 
 #[test]
@@ -116,13 +142,12 @@ fn ai_context_popover_lists_the_exact_tables_sent() {
 }
 
 #[test]
-fn the_model_pill_falls_back_to_the_provider_default() {
+fn the_model_selector_says_no_model_until_one_is_picked() {
     let mut app = ai_app();
     app.ai.config.model_id = None;
     app.ai.models.clear();
     let runtime = render(app);
-    assert!(has_text(&runtime, "gemini-2.5-pro"));
-    assert!(!has_text(&runtime, "no model"));
+    assert!(has_text(&runtime, "No model"));
 }
 
 #[test]

@@ -7,7 +7,7 @@
 //! Rune widgets' retained state — `TextEdit`s, `TableState`s, popover targets —
 //! keyed by stable tab or panel identity so a view rebuild never loses a caret.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cellar_app_core::domain::er_layout::ErViewState;
 use cellar_app_core::domain::query_params::ParamKind;
@@ -98,6 +98,12 @@ pub struct TableGridState {
 
     pub loading: bool,
     pub error: Option<String>,
+
+    /// The widths this state fitted from the loaded content, by column index,
+    /// holding the width it wrote. A stored width that no longer matches was
+    /// chosen by the user (a header drag or `fit_column`) and is never
+    /// overwritten.
+    content_widths: HashMap<usize, f32>,
 }
 
 impl TableGridState {
@@ -141,6 +147,7 @@ impl TableGridState {
             quick_column_menu_open: false,
             loading: false,
             error: None,
+            content_widths: HashMap::new(),
         }
     }
 
@@ -153,6 +160,9 @@ impl TableGridState {
             // Pending edits survive a paging reload only through an explicit commit.
             grid.clear();
         }
+        // A freshly loaded page sizes its columns to the content it actually
+        // holds, exactly like a fresh GPUI grid.
+        self.fit_content_widths();
     }
 
     /// Append a streamed page, keeping the first page's column metadata.
@@ -161,6 +171,45 @@ impl TableGridState {
             self.columns = columns.to_vec();
         }
         self.rows.extend_from_slice(rows);
+        // Untouched columns keep tracking their content as pages arrive, the
+        // way GPUI refits automatic columns; user widths stay put.
+        self.fit_content_widths();
+    }
+
+    /// Fit every column to its header, its type, and the longest sampled value,
+    /// with GPUI's `MIN_COLUMN_WIDTH..=MAX_COLUMN_WIDTH` bounds.
+    ///
+    /// Columns the user resized (a header drag or `fit_column`) keep the width
+    /// they chose: the state remembers the width it wrote itself, so a stored
+    /// width that no longer matches is the user's. Returns whether any width
+    /// changed, which is what the grid's layout cache keys off.
+    pub fn fit_content_widths(&mut self) -> bool {
+        if self.columns.is_empty() {
+            return false;
+        }
+        let widths = cellar_app_core::grid::widths::fitted_column_widths(&self.columns, &self.rows);
+        let mut changed = false;
+        for (index, width) in widths.into_iter().enumerate() {
+            let id = grid_column_id(index);
+            let stored = self.table.column_width(&id);
+            let fitted = self.content_widths.get(&index).copied();
+            // A width we did not write, or wrote and have since been
+            // overridden on, is the user's: leave it alone.
+            if let Some(stored) = stored
+                && !fitted.is_some_and(|fitted| (fitted - stored).abs() < 0.5)
+            {
+                self.content_widths.remove(&index);
+                continue;
+            }
+            if stored.is_none_or(|stored| (stored - width).abs() >= 0.5) {
+                self.table.set_column_width(id, width);
+                changed = true;
+            }
+            self.content_widths.insert(index, width);
+        }
+        self.content_widths
+            .retain(|index, _| *index < self.columns.len());
+        changed
     }
 
     /// The grid's current rows, as the diff builder, exports, and cell
@@ -203,10 +252,18 @@ impl TableGridState {
         self.focused_cell = None;
         self.selection = None;
         self.selected_rows.clear();
+        self.content_widths.clear();
         if let Some(grid) = self.grid.as_mut() {
             grid.clear();
         }
     }
+}
+
+/// Stable column ids for [`rune_kit::TableState`], matching
+/// `grid::util::column_id`: the index, not the name, because a query result's
+/// column names may repeat.
+fn grid_column_id(column: usize) -> String {
+    format!("c{column}")
 }
 
 /// One parameter input in the query parameter strip.

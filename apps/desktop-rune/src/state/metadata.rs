@@ -3,13 +3,14 @@
 //!
 //! Drivers describe their result sets through `ColumnMeta`, and several of them
 //! (SQL Server in particular) can only report a wire-level type: `bit`, `guid`,
-//! `nvarchar`, `intn`. The catalog already holds the exact, engine-native type
-//! (`bit`, `uniqueidentifier`, `nvarchar(max)`) plus real nullability, so the
-//! grid merges the two instead of rendering every untyped column as `T`.
+//! `nvarchar`, `intn`. Where the driver's name carries no information at all the
+//! catalog fills the gap.
 //!
-//! The merge never invents a type: it only replaces a *less specific* driver
-//! type with the catalog's, and it never downgrades a driver type that already
-//! names the column precisely.
+//! The merge never invents a type and never *lengthens* a usable one: a driver
+//! that already says `guid`, `bit`, `nvarchar`, `datetime`, or `int` keeps that
+//! exact, concise display type, which is what GPUI's headers render. Replacing
+//! `guid` with `uniqueidentifier` or `nvarchar` with `nvarchar(max)` only ate
+//! header space and pushed the type label out of the column.
 
 use cellar_core::schema::{Column, Database, Table};
 use cellar_core::value::ColumnMeta;
@@ -31,14 +32,17 @@ const GENERIC_TYPES: &[&str] = &[
     "variant",
 ];
 
-/// Wire types that name a *family* but lose the engine's own name, e.g.
-/// tiberius' nullable variants and `Guid`.
+/// Wire types that name a *nullable wrapper* rather than the column's own type:
+/// tiberius' `bitn`/`intn`/... families and the catch-all UDT/variant codes.
+/// These say nothing a reader can use, so the catalog's own name replaces them.
+///
+/// Concise-but-real names (`guid`, `nvarchar`, `datetime`, `bit`) are **not**
+/// listed here: they are what GPUI renders and what the user expects to read.
 const ALIAS_TYPES: &[&str] = &[
     "bitn",
     "daten",
     "datetimen",
     "floatn",
-    "guid",
     "intn",
     "moneyn",
     "ssvariant",
@@ -47,14 +51,16 @@ const ALIAS_TYPES: &[&str] = &[
 ];
 
 /// How much a type name says about the column. Bigger is more specific.
+///
+/// The only gap that matters is *no information at all* (generic) versus a
+/// usable name. A longer spelling of the same type, such as `nvarchar(max)`
+/// against `nvarchar`, is not more specific: it is just wider in the header.
 fn specificity(data_type: &str) -> u8 {
     let kind = data_type.trim().to_ascii_lowercase();
     if GENERIC_TYPES.contains(&kind.as_str()) {
         0
     } else if ALIAS_TYPES.contains(&kind.as_str()) {
         1
-    } else if kind.contains('(') {
-        3
     } else {
         2
     }
@@ -286,17 +292,15 @@ mod tests {
         assert!(is_generic_type(""));
         assert!(is_generic_type("unknown"));
         assert!(!is_generic_type("bit"));
-        assert_eq!(
-            merged_type("guid", "uniqueidentifier").as_deref(),
-            Some("uniqueidentifier")
-        );
-        assert_eq!(
-            merged_type("nvarchar", "nvarchar(max)").as_deref(),
-            Some("nvarchar(max)")
-        );
-        // A driver that already names the type keeps it.
-        assert_eq!(merged_type("int4", "int4"), None);
-        assert_eq!(merged_type("int4", "int8"), None);
+        // A nullable wire wrapper is replaced by the engine's own name.
+        assert_eq!(merged_type("bitn", "bit").as_deref(), Some("bit"));
+        assert_eq!(merged_type("intn", "int").as_deref(), Some("int"));
+        assert_eq!(merged_type("unknown", "guid").as_deref(), Some("guid"));
+        // Concise driver names survive: GPUI's headers read `guid`, `nvarchar`.
+        assert_eq!(merged_type("guid", "uniqueidentifier"), None);
+        assert_eq!(merged_type("nvarchar", "nvarchar(max)"), None);
+        assert_eq!(merged_type("datetime", "datetime2"), None);
+        assert_eq!(merged_type("int", "int"), None);
         assert_eq!(merged_type("bit", ""), None);
     }
 
@@ -311,17 +315,23 @@ mod tests {
             meta("NotInCatalog", "text"),
         ];
         let changed = enrich_columns(&mut columns, Some(&table));
-        assert_eq!(columns[0].data_type, "uniqueidentifier");
+        assert_eq!(
+            columns[0].data_type, "guid",
+            "the driver's concise display type is preserved"
+        );
         assert!(!columns[0].nullable, "the primary key is not nullable");
         assert_eq!(columns[1].data_type, "bit");
-        assert_eq!(columns[2].data_type, "nvarchar(max)");
+        assert_eq!(
+            columns[2].data_type, "nvarchar",
+            "`nvarchar(max)` would eat the header"
+        );
         assert!(columns[2].nullable);
         assert_eq!(columns[3].data_type, "uniqueidentifier");
         assert_eq!(
             columns[4].data_type, "text",
             "a column absent from the catalog is left alone"
         );
-        assert!(changed >= 6, "every catalog match sharpened something");
+        assert!(changed >= 4, "every catalog match sharpened something");
 
         // Without a table (a free-form query) nothing is touched.
         let mut plain = vec![meta("id", "guid")];
@@ -349,9 +359,10 @@ mod tests {
         ];
         let catalog = infer_relation(&databases, "app", &result).expect("exact shape match");
         enrich_from_columns(&mut result, Some(catalog));
-        assert_eq!(result[0].data_type, "uniqueidentifier");
+        assert_eq!(result[0].data_type, "guid");
         assert_eq!(result[1].data_type, "bit");
-        assert_eq!(result[2].data_type, "nvarchar(max)");
+        assert_eq!(result[2].data_type, "nvarchar");
+        assert_eq!(result[3].data_type, "uniqueidentifier");
 
         // A projection is not a shape match, so nothing is inferred.
         assert!(infer_relation(&databases, "app", &result[..2]).is_none());

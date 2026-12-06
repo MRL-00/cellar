@@ -154,6 +154,30 @@ fn titlebar_is_34_points_with_every_toggle() {
     ] {
         assert!(runtime.find(key).is_some(), "missing {key}");
     }
+
+    // The panel toggles are ghost buttons, as in GPUI: a 22 point rounded target
+    // with no border at all, and the palette pill carries only a hairline.
+    let border = |key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no element keyed {key:?}"))
+            .border_color
+    };
+    for key in [
+        "toggle-left-panel",
+        "toggle-bottom-panel",
+        "toggle-right-panel",
+        "toggle-settings",
+    ] {
+        assert!(border(key).is_none(), "{key} draws a border box");
+        let [w, h] = [rect(&runtime, key)[2], rect(&runtime, key)[3]];
+        let p = runtime.state.theme.palette;
+        assert!((w - p.px(22.)).abs() < 0.5 && (h - p.px(22.)).abs() < 0.5);
+    }
+    let p = runtime.state.theme.palette;
+    assert_eq!(border("open-command-palette"), Some(p.border));
 }
 
 #[test]

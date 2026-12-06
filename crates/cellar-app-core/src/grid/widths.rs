@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use cellar_core::query::QueryResult;
+use cellar_core::value::{ColumnMeta, Row};
 
 use super::row_format::cell_edit_text;
 
@@ -30,13 +31,23 @@ pub fn auto_fit_width(
 /// Starting widths for a fresh grid: each column fits its header, type, and the
 /// longest of the first [`AUTOFIT_SAMPLE_ROWS`] loaded values.
 pub fn content_column_widths(result: &QueryResult) -> Vec<f32> {
-    result
-        .columns
+    fitted_column_widths(&result.columns, &result.rows)
+}
+
+/// The same fit for a grid that keeps its columns and rows apart from the
+/// `QueryResult` it renders into exports.
+///
+/// This is the exact GPUI `content_column_widths` rule: the header box
+/// (`name + type + icon + padding`) and the longest of the first
+/// [`AUTOFIT_SAMPLE_ROWS`] values, between [`MIN_COLUMN_WIDTH`] and
+/// [`MAX_COLUMN_WIDTH`]. A 36-character UUID lands near 313pt and a wide JSON
+/// document near 500pt, so neither is squished on load.
+pub fn fitted_column_widths(columns: &[ColumnMeta], rows: &[Row]) -> Vec<f32> {
+    columns
         .iter()
         .enumerate()
         .map(|(index, meta)| {
-            let lengths = result
-                .rows
+            let lengths = rows
                 .iter()
                 .take(AUTOFIT_SAMPLE_ROWS)
                 .filter_map(|row| row.get(index))
@@ -107,7 +118,7 @@ mod tests {
         value::{CellValue, ColumnMeta},
     };
 
-    use super::{auto_fit_width, content_column_widths};
+    use super::{auto_fit_width, content_column_widths, fitted_column_widths, AUTOFIT_SAMPLE_ROWS};
 
     fn column(name: &str, data_type: &str) -> ColumnMeta {
         ColumnMeta {
@@ -166,6 +177,72 @@ mod tests {
             CellValue::Text("a@b.c".into()),
         ]]);
         assert_eq!(content_column_widths(&result)[0], 600.);
+    }
+
+    #[test]
+    fn uuid_and_json_columns_fit_their_full_values_on_load() {
+        // The side-by-side shape: a 36-character UUID key set and a wide JSON
+        // document, both of which were squished to ~110pt before the grid
+        // fitted them the way GPUI does.
+        let uuid = "41b6fb5f-905e-478f-b25f-01c73d890a07";
+        assert_eq!(uuid.chars().count(), 36);
+        let json = r#"{"site":"epiczone","tier":"gold","flags":["beta","eu-west"]}"#;
+        let columns = vec![
+            column("Id", "guid"),
+            column("ExperienceId", "guid"),
+            column("TenantId", "guid"),
+            column("JsonData", "nvarchar"),
+        ];
+        let rows = vec![vec![
+            CellValue::Text(uuid.into()),
+            CellValue::Text(uuid.into()),
+            CellValue::Text(uuid.into()),
+            CellValue::Text(json.into()),
+        ]];
+        let widths = fitted_column_widths(&columns, &rows);
+        assert!(
+            widths[0] >= 240.,
+            "a 36-char UUID must auto-fit past 240pt, got {}",
+            widths[0]
+        );
+        assert!(widths[1] >= 240.);
+        assert!(widths[2] >= 240.);
+        assert!(
+            widths[3] >= 320.,
+            "a wide JSON column must auto-fit past 320pt, got {}",
+            widths[3]
+        );
+        // Still inside GPUI's bounds, and the JSON column is the widest.
+        assert!(widths.iter().all(|width| (64.0..=600.0).contains(width)));
+        assert_eq!(widths[3], widths.iter().copied().fold(0.0, f32::max));
+        // The retained-grid entry point and the result entry point agree.
+        let result = QueryResult {
+            columns: columns.clone(),
+            rows: rows.clone(),
+            ..result_fixture(Vec::new())
+        };
+        assert_eq!(content_column_widths(&result), widths);
+    }
+
+    #[test]
+    fn content_widths_sample_at_most_two_hundred_rows() {
+        let columns = vec![column("id", "int")];
+        let rows = (0..AUTOFIT_SAMPLE_ROWS + 50)
+            .map(|index| vec![CellValue::Text("x".repeat(index % 3))])
+            .collect::<Vec<_>>();
+        // A long value past the sample boundary does not widen the column.
+        let mut rows = rows;
+        rows[AUTOFIT_SAMPLE_ROWS + 5] = vec![CellValue::Text("y".repeat(400))];
+        let widths = fitted_column_widths(&columns, &rows);
+        assert_eq!(
+            widths[0],
+            auto_fit_width(
+                "id",
+                "int",
+                [0, 1, 2].into_iter().cycle().take(AUTOFIT_SAMPLE_ROWS)
+            )
+        );
+        assert!(widths[0] < 100.);
     }
 
     #[test]

@@ -18,6 +18,130 @@ use crate::assets::{CHECK, INFO, TRIANGLE_ALERT};
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
 
+// ---------------------------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------------------------
+
+/// The GPUI Results tab: the query's rows when the active tab produced a result
+/// set, and a centred explanation for every other kind of tab.
+pub(super) fn results_body(app: &CellarApp) -> El {
+    let p = &app.theme.palette;
+    let Some(tab) = app.model.active_tab() else {
+        return bottom_empty(
+            "No active tab",
+            "Open a table from the sidebar to load rows, or open a SQL editor with + in the \
+             tab bar and run a query to populate this panel.",
+            p,
+        );
+    };
+    match &tab.kind {
+        cellar_app_core::model::TabKind::Table { target, .. } => bottom_empty(
+            "Table rows are already shown",
+            format!(
+                "{}.{}.{} is a table-browsing tab. The Results grid is reserved for SQL query \
+                 output — open a query tab and run a statement to use it.",
+                target.database, target.schema, target.table
+            ),
+            p,
+        ),
+        cellar_app_core::model::TabKind::Query { .. } => query_results(app, tab.id, &tab.title, p),
+        cellar_app_core::model::TabKind::SchemaCompare { .. } => bottom_empty(
+            "Schema comparison",
+            format!(
+                "{} is a schema-compare tab. Its diff and generated migration are shown in the \
+                 main pane above.",
+                tab.title
+            ),
+            p,
+        ),
+        cellar_app_core::model::TabKind::ErDiagram { .. } => bottom_empty(
+            "ER diagram",
+            format!(
+                "{} renders the foreign-key graph above. The Results grid is reserved for SQL \
+                 query output.",
+                tab.title
+            ),
+            p,
+        ),
+    }
+}
+
+/// A query tab's rows, or the note that explains why there are none yet.
+fn query_results(app: &CellarApp, tab_id: u64, title: &str, p: &CellarPalette) -> El {
+    let Some(editor) = app.query_editor(tab_id) else {
+        return bottom_empty(
+            "Run a query to see results",
+            format!("{title} has not produced a result set yet."),
+            p,
+        );
+    };
+    let has_rows = !editor.result.columns.is_empty() || !editor.result.rows.is_empty();
+    if has_rows {
+        return rune::col()
+            .key("results-grid")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(crate::grid::render_data_grid(app, &editor.result));
+    }
+    match editor
+        .result
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.rows_affected)
+    {
+        Some(rows) => bottom_empty(
+            format!(
+                "Query OK — {} {} affected",
+                cellar_app_core::domain::bottom_panel_helpers::format_number(rows),
+                if rows == 1 { "row" } else { "rows" }
+            ),
+            String::new(),
+            p,
+        ),
+        None => bottom_empty(
+            "Run a query to see results",
+            format!("{title} has not produced a result set yet."),
+            p,
+        ),
+    }
+}
+
+/// GPUI's `bottom_empty`: a centred title over a quiet, width-bounded detail.
+pub(super) fn bottom_empty(
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    p: &CellarPalette,
+) -> El {
+    let detail = detail.into();
+    let mut empty = rune::col()
+        .key("bottom-empty")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .items_center()
+        .justify_center()
+        .gap(p.px(4.))
+        .fill(p.inset)
+        .child(
+            text(title.into())
+                .font(TextStyle::new(p.px(13.), 400.))
+                .color(p.fg_secondary)
+                .align(rune::Align::Center),
+        );
+    if !detail.is_empty() {
+        empty = empty.child(
+            text(detail)
+                .w(p.px(360.))
+                .font(TextStyle::new(p.px(11.5), 400.))
+                .color(p.fg_muted)
+                .align(rune::Align::Center)
+                .wrap(),
+        );
+    }
+    empty
+}
+
 /// Filter flags for the Messages tab, one per severity.
 const FILTER_SUCCESS: &str = "bottom-messages-success";
 const FILTER_WARNING: &str = "bottom-messages-warning";
@@ -70,7 +194,6 @@ struct MessageLine {
 
 pub(super) fn messages_body(app: &CellarApp) -> El {
     let p = &app.theme.palette;
-    let k = &app.theme.kit;
     let summary = app
         .active_tab_id()
         .and_then(|id| app.query_editor(id))
@@ -115,12 +238,10 @@ pub(super) fn messages_body(app: &CellarApp) -> El {
         });
     }
     if lines.is_empty() {
-        return empty_state(
-            &INFO,
+        return bottom_empty(
             "No execution messages",
             "Run or refresh the active tab to populate status, warnings, and errors.",
             p,
-            k,
         );
     }
 
@@ -173,12 +294,10 @@ pub(super) fn messages_body(app: &CellarApp) -> El {
             .key("messages-body")
             .w_full()
             .child(filters)
-            .child(empty_state(
-                &INFO,
+            .child(bottom_empty(
                 "No matching messages",
                 "Adjust the severity filter to inspect the current execution feedback.",
                 p,
-                k,
             ));
     }
 
@@ -307,7 +426,6 @@ fn level_color(level: MessageFilter, p: &CellarPalette) -> Color {
 
 pub(super) fn notices_body(app: &CellarApp) -> El {
     let p = &app.theme.palette;
-    let k = &app.theme.kit;
     let summary_notices = app
         .active_tab_id()
         .and_then(|id| app.query_editor(id))
@@ -324,12 +442,10 @@ pub(super) fn notices_body(app: &CellarApp) -> El {
             .key("notices-body")
             .w_full()
             .child(notices_header(app, engine, 0, p));
-        body = body.child(empty_state(
-            &TRIANGLE_ALERT,
+        body = body.child(bottom_empty(
             "No database notices",
             "Postgres NOTICE/RAISE output and engine-equivalent messages land here after a run.",
             p,
-            k,
         ));
         return body;
     }

@@ -5,14 +5,15 @@
 use rune::{Color, Cursor, El, Phase, TextStyle, el, icon, row, text};
 use rune_kit::SortDir;
 
-use crate::assets::{SORT_ASC, SORT_DESC, TYPE_HASH};
+use crate::assets::{SORT_ASC, SORT_DESC};
 use crate::state::workspace_ui::TableGridState;
 use crate::theme::CellarPalette;
 
-use super::bands::{Band, DEFAULT_COLUMN_WIDTH, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
+use super::bands::{Band, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
 use super::cell::token_color;
 use super::extras;
-use super::util::{GUTTER_WIDTH, column_id, column_type_icon, grid_by_key, grid_mut};
+use super::util::{GUTTER_WIDTH, column_id, column_type_icon, grid_mut};
+use super::widths::display_type;
 
 /// The header bar's height, matching the GPUI grid's 26 pt band.
 pub fn header_height(p: &CellarPalette) -> f32 {
@@ -76,18 +77,16 @@ fn cell(grid: &TableGridState, key: &str, band: &Band, logical: usize, p: &Cella
     )
 }
 
-/// The row-number corner: a hash mark over a panel fill with the gutter's right
-/// rule.
+/// The row-number corner: a blank panel cell over the gutter, exactly as the
+/// GPUI grid left it, with the gutter's right rule.
 fn gutter_header(p: &CellarPalette) -> El {
     row()
         .key("data-grid-gutter-header")
         .w(GUTTER_WIDTH)
         .h_full()
         .shrink()
-        .center()
         .fill(p.panel)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.grid_line)
-        .child(icon(&TYPE_HASH, p.px(9.)).color(p.fg_muted).a11y_hidden())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -140,7 +139,7 @@ fn column_cell(
         )
         .child(
             text(name.to_owned())
-                .font(TextStyle::new(p.px(11.5), 500.))
+                .font(TextStyle::new(p.px(13.), 500.))
                 .color(p.fg)
                 .truncate()
                 .shrink()
@@ -148,7 +147,7 @@ fn column_cell(
         )
         .child(el().grow(1.0))
         .child(
-            text(data_type.to_lowercase())
+            text(display_type(data_type))
                 .font(TextStyle::new(p.px(10.5), 400.))
                 .color(p.fg_muted)
                 .truncate()
@@ -171,7 +170,7 @@ fn column_cell(
             .opacity(if sorted.is_some() { 1.0 } else { 0.35 })
             .a11y_hidden(),
         )
-        .child(resize_handle(&resize_key, &id, p))
+        .child(resize_handle(&resize_key, &id, width, p))
         .on_press_tx(move |app: &mut crate::state::CellarApp, _tx| {
             super::menus::toggle_sort(app, &sort_key, index);
         })
@@ -194,7 +193,7 @@ fn sort_mark(grid: &TableGridState, index: usize) -> Option<SortDir> {
 
 /// The 6 pt drag strip on a header's right edge: a drag widens the column, a
 /// double press fits it to its content.
-fn resize_handle(key: &str, id: &str, p: &CellarPalette) -> El {
+fn resize_handle(key: &str, id: &str, width: f32, p: &CellarPalette) -> El {
     let drag_key = key.to_owned();
     let drag_id = id.to_owned();
     let fit_key = key.to_owned();
@@ -214,10 +213,9 @@ fn resize_handle(key: &str, id: &str, p: &CellarPalette) -> El {
                 let base = match captured {
                     Some((captured_id, width)) if captured_id == drag_id => width,
                     _ => {
-                        let width = grid_by_key(app, &drag_key)
-                            .and_then(|grid| grid.table.column_width(&drag_id))
-                            .unwrap_or(DEFAULT_COLUMN_WIDTH)
-                            - drag.dx;
+                        // The column starts at the width it fits at, which is the
+                        // width the header is drawn at.
+                        let width = width - drag.dx;
                         extras::with(&drag_key, |extras| {
                             extras.resizing = Some((drag_id.clone(), width));
                         });
@@ -233,7 +231,8 @@ fn resize_handle(key: &str, id: &str, p: &CellarPalette) -> El {
         .on_double_press_tx(move |app: &mut crate::state::CellarApp, _tx| {
             super::menus::fit_column(app, &fit_key, &fit_id);
         })
-        .child(el().w(1.0).h_full().fill(p.grid_line).a11y_hidden())
+        // The rule between two columns is the next header's left border, as in
+        // GPUI: the drag strip itself draws nothing.
         .a11y_hidden()
 }
 

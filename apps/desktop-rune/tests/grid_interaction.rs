@@ -19,6 +19,17 @@ fn column(name: &str, data_type: &str) -> ColumnMeta {
     }
 }
 
+/// One real JSON value, as Postgres `jsonb` returns it.
+fn json_result() -> QueryResult {
+    QueryResult {
+        columns: vec![column("meta", "jsonb")],
+        rows: vec![vec![CellValue::Json(serde_json::json!({
+            "merges": { "audio": { "file": "01-intro.mp3" } }
+        }))]],
+        ..sample_result()
+    }
+}
+
 fn sample_result() -> QueryResult {
     QueryResult {
         columns: vec![
@@ -358,8 +369,14 @@ fn the_gutter_scrolls_with_the_columns_until_columns_are_frozen() {
         "the gutter scrolls with the columns, was {gutter_x} now {gutter_after}"
     );
 
-    // Freezing through the header menu pins the gutter and that column.
+    // Freezing through the header menu pins the gutter and that column. A fresh
+    // runtime starts with the band anchor the previous one left, so scroll back
+    // to the left edge before reaching for the first column's header.
     let mut runtime = grid_runtime(wide_result());
+    for _ in 0..3 {
+        runtime.wheel_xy(700.0, 200.0, 400.0, 0.0);
+        runtime.frame(0.0);
+    }
     let (x, y) = runtime
         .find("grid-1-header-0")
         .expect("the first column header is mounted");
@@ -461,4 +478,121 @@ fn the_footer_export_button_opens_the_format_menu() {
             "the export menu offers {format}"
         );
     }
+}
+
+/// A `Compositions`-shaped MSSQL page: 36-character identifiers, a bit, and a
+/// JSON-in-`nvarchar` column, exactly as the screenshots compared them.
+fn compositions_result() -> QueryResult {
+    let uuid = |value: &str| CellValue::Text(value.to_owned());
+    QueryResult {
+        columns: vec![
+            column("Id", "uniqueidentifier"),
+            column("ExperienceId", "uniqueidentifier"),
+            column("Enabled", "bit"),
+            column("JsonData", "nvarchar(max)"),
+            column("CreatedAt", "datetime2(7)"),
+        ],
+        rows: vec![
+            vec![
+                uuid("41b6fb5f-905e-478f-b25f-01c73d890a07"),
+                uuid("7c1f0f38-2d84-4bb2-9a1f-9d2d5b8d1e64"),
+                CellValue::Bool(true),
+                CellValue::Text(r#"{"merges":{"audio":{"file":"01-intro.mp3"}}}"#.into()),
+                uuid("2026-11-02 09:14:22.421"),
+            ],
+            vec![
+                uuid("5f7d6b21-3c9e-4f18-8a4d-7c0b2e9d1f33"),
+                uuid("0b1c2d3e-4f50-4161-8273-94a5b6c7d8e9"),
+                CellValue::Bool(false),
+                CellValue::Text(r#"{"merges":{"audio":{"file":"02-theme.mp3"}}}"#.into()),
+                uuid("2026-11-02 10:02:11.733"),
+            ],
+        ],
+        ..sample_result()
+    }
+}
+
+#[test]
+fn columns_are_fitted_to_their_content_before_the_user_touches_them() {
+    let runtime = grid_runtime(compositions_result());
+    let (id_rect, _) = runtime
+        .presented("grid-1-header-0")
+        .expect("the id header is mounted");
+    let (experience_rect, _) = runtime
+        .presented("grid-1-header-1")
+        .expect("the experience header is mounted");
+    let (enabled_rect, _) = runtime
+        .presented("grid-1-header-2")
+        .expect("the enabled header is mounted");
+    let (id_width, experience_width, enabled_width) =
+        (id_rect[2], experience_rect[2], enabled_rect[2]);
+    // A 36-character uuid needs ~313 pt at the grid's 13 pt mono face; the old
+    // one-size-fits-all 170 pt chopped it after 17 characters.
+    assert!(
+        id_width > 270. && experience_width > 270.,
+        "uuid columns fit their values, got id={id_width} experience={experience_width}"
+    );
+    assert!(
+        enabled_width < id_width,
+        "a bit column stays narrow, got {enabled_width}"
+    );
+    // Short engine types keep the header's type label inside its column.
+    let labels = runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .collect::<Vec<_>>();
+    assert!(labels.iter().any(|label| label == "guid"), "guid label");
+    assert!(
+        !labels.iter().any(|label| label == "uniqueidentifier"),
+        "the header shows the compact type"
+    );
+}
+
+#[test]
+fn only_real_json_values_carry_an_expander_and_it_stays_hidden() {
+    // GPUI rendered `nvarchar` JSON as plain text: no syntax colours and no
+    // trailing expander on the Compositions page.
+    let runtime = grid_runtime(compositions_result());
+    assert!(
+        runtime.find("grid-1-expand-0-3").is_none(),
+        "a text column that holds JSON is plain text, with no expander"
+    );
+
+    // A real JSON value keeps its expander mounted but invisible at rest, and
+    // reveals it on hover, as GPUI's `group_hover` did.
+    let runtime = grid_runtime(json_result());
+    let (_, opacity) = runtime
+        .presented("grid-1-expand-0-0")
+        .expect("the JSON cell keeps its expander mounted");
+    assert!(
+        opacity < 0.01,
+        "the expander is invisible at rest, got {opacity}"
+    );
+}
+
+#[test]
+fn the_filter_bar_and_footer_keep_the_gpui_chrome() {
+    let runtime = grid_runtime(compositions_result());
+    // The chips row carries the `+ add` chip that opens the inline composer.
+    assert!(
+        runtime.find("filter-add").is_some(),
+        "the add chip is mounted"
+    );
+    // The footer's export control is icon-only, and there is nothing to review
+    // until an edit is staged.
+    assert!(runtime.find("grid-export").is_some());
+    assert!(
+        runtime.find("grid-review").is_none(),
+        "no review control while nothing is pending"
+    );
+    let texts = runtime
+        .elements()
+        .into_iter()
+        .filter_map(|element| element.text)
+        .collect::<Vec<_>>();
+    assert!(
+        !texts.iter().any(|text| text == "Export"),
+        "the export control is icon-only"
+    );
 }

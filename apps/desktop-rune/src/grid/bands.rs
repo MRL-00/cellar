@@ -13,6 +13,7 @@ use crate::state::workspace_ui::TableGridState;
 
 use super::extras;
 use super::util::{GUTTER_WIDTH, column_id};
+use super::widths;
 
 /// Assumed viewport width before the first layout pass reports the real one, so
 /// a very wide table does not build every column on the first frame.
@@ -24,9 +25,8 @@ const MIN_OVERSCAN: f32 = 200.0;
 /// How far the view may scroll inside a mounted band before it is rebuilt.
 const SLACK: f32 = 80.0;
 
-pub const MIN_COLUMN_WIDTH: f32 = 64.0;
-pub const MAX_COLUMN_WIDTH: f32 = 600.0;
-pub const DEFAULT_COLUMN_WIDTH: f32 = 170.0;
+pub const MIN_COLUMN_WIDTH: f32 = cellar_app_core::grid::widths::MIN_COLUMN_WIDTH;
+pub const MAX_COLUMN_WIDTH: f32 = cellar_app_core::grid::widths::MAX_COLUMN_WIDTH;
 
 /// The columns one frame draws, and the spacers that stand in for the rest.
 #[derive(Clone, Debug, Default)]
@@ -101,14 +101,6 @@ impl MountedBand {
     }
 }
 
-/// The rendered width of one data column: its user width, else the default.
-pub fn column_width(grid: &TableGridState, index: usize) -> f32 {
-    grid.table
-        .column_width(&column_id(index))
-        .unwrap_or(DEFAULT_COLUMN_WIDTH)
-        .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-}
-
 /// The columns the grid shows, in order, honouring hidden columns.
 pub fn visible_columns(grid: &TableGridState) -> Vec<usize> {
     (0..grid.columns.len())
@@ -120,10 +112,10 @@ pub fn visible_columns(grid: &TableGridState) -> Vec<usize> {
 pub fn band(app: &CellarApp, grid: &TableGridState, key: &str) -> Band {
     let _ = app;
     let columns = visible_columns(grid);
-    let widths = columns
-        .iter()
-        .map(|index| column_width(grid, *index))
-        .collect::<Vec<_>>();
+    // GPUI 1.0.14 fitted a fresh grid to its content and kept the widths the
+    // user chose, so a uuid column shows all 36 characters and a header never
+    // truncates its own name.
+    let widths = widths::column_widths(key, grid, &columns);
     let (viewport_w, anchor_x, frozen) = extras::get(
         key,
         |extras| {

@@ -5,9 +5,7 @@ use cellar_app_core::domain::table_helpers::page_label;
 use cellar_runtime::csv_import::{default_config, parse_csv};
 use cellar_runtime::export::ExportFormat;
 use rune::{Align as MenuAlign, El, FileDialogOptions, Side, TextStyle, Tx, el, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem,
-};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem};
 
 use crate::assets::{
     CHEVRON_DOWN, CHEVRON_LEFT, CHEVRON_RIGHT, COMMIT, DOWNLOAD, NULL, PLUS, REFRESH, SPINNER,
@@ -79,12 +77,7 @@ pub fn table_footer(
                         extras.export_menu_open = !extras.export_menu_open;
                     });
                 })
-                .child(icon(&DOWNLOAD, p.px(13.)).color(p.fg).a11y_hidden())
-                .child(
-                    text("Export")
-                        .font(TextStyle::new(p.px(11.5), 400.))
-                        .color(p.fg_secondary),
-                )
+                .child(icon(&DOWNLOAD, p.px(17.)).color(p.fg).a11y_hidden())
                 .child(
                     icon(&CHEVRON_DOWN, p.px(9.))
                         .color(p.fg_muted)
@@ -112,16 +105,16 @@ pub fn table_footer(
             )
             .child(divider(p))
             .child(
+                // GPUI's pending count was plain text: muted at zero, amber once
+                // anything is staged. No pill, no border.
                 row()
                     .h(p.px(18.))
                     .shrink()
                     .items_center()
-                    .px(p.px(6.))
-                    .radius(p.px(4.))
-                    .fill(if pending > 0 { p.warn_soft } else { p.panel })
+                    .px(p.px(4.))
                     .child(
                         text(format!("{pending} pending"))
-                            .font(TextStyle::new(p.px(11.), 500.))
+                            .font(TextStyle::new(p.px(11.5), 400.))
                             .color(if pending > 0 { p.warn } else { p.fg_muted }),
                     ),
             )
@@ -185,33 +178,33 @@ pub fn table_footer(
                     super::editing::revert_all(app, &tab_key(tab_id));
                 },
             ))
-            .child(
-                Button::new("Review & Commit")
-                    .variant(if pending > 0 {
-                        ButtonVariant::Submit
-                    } else {
-                        ButtonVariant::Ghost
-                    })
-                    .control_size(ControlSize::Small)
-                    .icon(&COMMIT)
-                    .disabled(reloading || pending == 0)
-                    .build(k)
-                    .key("grid-review")
-                    .on_press(move |app: &mut CellarApp| app.build_commit_preview(tab_id)),
-            );
+            // GPUI only had something to review once an edit was staged, so the
+            // commit control appears with the first pending change.
+            .children((pending > 0).then(|| {
+                footer_action(
+                    &COMMIT,
+                    "grid-review",
+                    "Review & commit",
+                    p.accent,
+                    reloading,
+                    k,
+                    p,
+                    move |app: &mut CellarApp, _tx: &mut Tx| app.build_commit_preview(tab_id),
+                )
+            }));
     }
     bar = bar
         .child(el().grow(1.0))
         .children(status.map(|(message, error)| {
             text(message)
-                .font(TextStyle::new(p.px(11.), 400.))
+                .font(TextStyle::new(p.px(11.5), 400.))
                 .color(if error { p.prod } else { p.accent })
                 .truncate()
         }))
-        .children(reloading.then(|| icon(&SPINNER, p.px(12.)).color(p.accent).a11y_hidden()))
+        .children(reloading.then(|| icon(&SPINNER, p.px(13.)).color(p.accent).a11y_hidden()))
         .child(
             text(label)
-                .font(TextStyle::new(p.px(11.5), 400.).mono())
+                .font(TextStyle::new(p.px(11.5), 400.))
                 .color(p.fg_secondary),
         )
         .child(footer_icon_button(

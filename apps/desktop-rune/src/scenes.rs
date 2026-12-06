@@ -244,6 +244,8 @@ fn seed_table_tab(app: &mut CellarApp) {
     );
     editable.toggle_delete(10);
     grid.grid = Some(editable);
+    // The snapshot must show the same widths a real load produces.
+    grid.fit_content_widths();
     app.table_grids.insert(tab_id.to_string(), grid);
 }
 
@@ -284,6 +286,7 @@ fn seed_query_tab(app: &mut CellarApp) {
         total_rows: Some(4),
         row_count: 4,
     });
+    editor.result.fit_content_widths();
     app.query_editors.insert(tab_id.to_string(), editor);
     app.model.finish_query(tab_id, Ok((4, 128)));
 

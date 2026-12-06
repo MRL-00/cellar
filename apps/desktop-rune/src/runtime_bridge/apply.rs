@@ -253,6 +253,11 @@ fn table_page(
                 .or_insert_with(|| TableGridState::new(format!("grid-{tab_id}")));
             grid.columns = result.columns.clone();
             grid.rows = result.rows.clone();
+            // GPUI sizes every column to its header and sampled values when it
+            // builds a grid. `fit_content_widths` is the same rule, so a UUID
+            // column opens at ~313pt with the full value visible instead of the
+            // 170pt default that squished it.
+            grid.fit_content_widths();
             // The export path renders from this summary, so truncation and the
             // server total survive the page load.
             grid.summary = Some(summary);

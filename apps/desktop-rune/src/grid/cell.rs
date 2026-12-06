@@ -17,18 +17,13 @@ use cellar_core::value::CellValue;
 use rune::{Color, El, Key, KeyEvent, Span, TextStyle, Tx, el, icon, row, text};
 use rune_kit::{Kit, TextInput};
 
-use cellar_app_core::grid::date_picker_model::date_editor_kind;
-
-use crate::assets::{EXPAND, TYPE_CALENDAR, TYPE_KEY, TYPE_LINK};
+use crate::assets::{EXPAND, TYPE_LINK};
 use crate::state::CellarApp;
 use crate::state::workspace_ui::TableGridState;
 use crate::theme::CellarPalette;
 
 use super::extras;
 use super::util::grid_mut;
-
-/// Text longer than this is not probed for JSON, so painting stays bounded.
-const JSON_PROBE_LIMIT: usize = 4096;
 
 /// Everything one cell needs, gathered once per rendered row.
 pub struct CellCtx<'a> {
@@ -77,12 +72,11 @@ impl<'a> CellCtx<'a> {
         let Some(meta) = self.grid.columns.get(column) else {
             return el();
         };
-        let (primary_key, foreign_key) = self
+        let foreign_key = self
             .grid
             .grid
             .as_ref()
-            .map(|editable| editable.column_flags(&meta.name))
-            .unwrap_or_default();
+            .is_some_and(|editable| editable.column_flags(&meta.name).1);
         let value = self.value(row_index, column);
         let pending = self.pending.get(&(row_index, column)).cloned();
         let (display, is_null) = displayed_cell(value, pending.clone(), self.null_display);
@@ -100,10 +94,25 @@ impl<'a> CellCtx<'a> {
             deleted,
             is_null,
         };
-        let background = cell_background(state, row_background(self.stripe, row_index));
+        // A selected row washes every cell in the row with the accent, as GPUI
+        // painted `row_background` beneath each cell.
+        let row_selected = self.grid.selected_rows.contains(&row_index);
+        let row_tint = if row_selected {
+            ColorToken::AccentSoft
+        } else {
+            row_background(self.stripe, row_index)
+        };
+        let background = cell_background(state, row_tint);
         let foreground = cell_foreground(state);
-        let fill = if selected {
-            crate::theme::opaque_over(p.panel, token_color(background, p))
+        // The row's own wash sits under the cell's, exactly as GPUI layered the
+        // two translucent fills.
+        let base = if row_selected {
+            crate::theme::opaque_over(p.panel, p.accent_soft)
+        } else {
+            token_color(row_tint, p)
+        };
+        let fill = if matches!(background, ColorToken::AccentSoft) {
+            crate::theme::opaque_over(base, p.accent_soft)
         } else {
             token_color(background, p)
         };
@@ -117,9 +126,10 @@ impl<'a> CellCtx<'a> {
             .shrink()
             .items_center()
             .gap(p.px(5.))
-            .px(p.px(8.))
+            .px(p.px(10.))
             .clip_soft(0.0)
             .border_sides([0.0, 0.0, 0.0, 1.0], p.grid_line)
+            .hover_group()
             .fill(fill);
         if focused {
             cell = cell.outline(1.0, -1.0, p.accent);
@@ -135,11 +145,13 @@ impl<'a> CellCtx<'a> {
         };
         cell = cell.child(content);
 
+        // Only a real foreign key draws the link badge: GPUI left a primary-key
+        // column's cells bare, and a key glyph on every row read as noise.
         let is_fk = foreign_key || self.foreign_keys.contains(&column);
         if is_fk && !inserted && !deleted {
             let unavailable = self.foreign_key_unavailable.contains(&column);
             let cell_key = self.key.to_owned();
-            let mut badge = icon(if primary_key { &TYPE_KEY } else { &TYPE_LINK }, p.px(10.))
+            let mut badge = icon(&TYPE_LINK, p.px(9.))
                 .color(if unavailable || is_null {
                     p.fg_muted
                 } else {
@@ -159,18 +171,6 @@ impl<'a> CellCtx<'a> {
                 });
             }
             cell = cell.child(badge);
-        }
-
-        if self.editable && date_editor_kind(self.data_type(column)).is_some() {
-            let date_key = self.key.to_owned();
-            cell = cell.child(
-                icon(&TYPE_CALENDAR, p.px(10.))
-                    .color(p.fg_muted)
-                    .a11y_hidden()
-                    .on_press(move |app: &mut CellarApp| {
-                        super::editing::open_date_popover(app, &date_key, position);
-                    }),
-            );
         }
 
         let press_key = self.key.to_owned();
@@ -237,14 +237,17 @@ pub fn json_color(token: JsonToken, p: &CellarPalette) -> Color {
     }
 }
 
-/// Builds the row-number gutter cell for `row`: a panel column with the gutter's
-/// right rule, its index right-aligned, and an accent fill while selected.
+/// Builds the row-number gutter cell for `row`: the gutter's right rule, its
+/// index centred at 11 pt, an accent wash while the cell selection sits on the
+/// row, and an accent fill while the row itself is selected — GPUI's gutter.
 pub fn gutter_cell(grid: &TableGridState, p: &CellarPalette, row_index: usize) -> El {
     let selected = grid.selected_rows.contains(&row_index);
     let focused = grid.focused_cell.map(|cell| cell.row) == Some(row_index);
     let base = if selected { p.accent } else { p.panel };
     let tint = if selected {
         p.accent
+    } else if focused {
+        p.accent_soft
     } else {
         match row_background(false, row_index) {
             ColorToken::PanelMuted => p.panel_muted,
@@ -256,29 +259,21 @@ pub fn gutter_cell(grid: &TableGridState, p: &CellarPalette, row_index: usize) -
         .w(super::util::GUTTER_WIDTH)
         .h_full()
         .shrink()
-        .items_center()
-        .justify_end()
-        .pr(p.px(6.))
+        .center()
         .clip_soft(0.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.grid_line)
         .fill(crate::theme::opaque_over(base, tint))
         .child(
             text((row_index + 1).to_string())
-                .font(TextStyle::new(p.px(11.), 400.).mono())
-                .color(if selected {
-                    p.accent_fg
-                } else if focused {
-                    p.fg_secondary
-                } else {
-                    p.fg_muted
-                }),
+                .font(TextStyle::new(p.px(11.), 400.))
+                .color(if selected { p.accent_fg } else { p.fg_muted }),
         )
 }
 
 /// A single-line cell value: clipped and elided rather than wrapped.
 fn single_line(value: String, p: &CellarPalette, color: Color) -> El {
     text(inline_control(value))
-        .font(TextStyle::new(p.px(12.), 400.).mono())
+        .font(TextStyle::new(p.px(13.), 400.).mono())
         .color(color)
         .truncate()
         .shrink()
@@ -308,7 +303,7 @@ fn editor(ctx: &CellCtx<'_>, row_index: usize, column: usize) -> El {
         .plain()
         .width(None)
         .height(p.px(20.))
-        .text_style(TextStyle::new(p.px(12.), 400.).mono())
+        .text_style(TextStyle::new(p.px(13.), 400.).mono())
         .selection_color(p.selection)
         .on_edit(move |app: &mut CellarApp| {
             grid_mut(app, &key)
@@ -414,6 +409,37 @@ fn json_text(value: &CellValue) -> Option<&serde_json::Value> {
     }
 }
 
+/// The cell's expand control: invisible at rest, exactly as GPUI left it, and
+/// revealed by a selected cell or the pointer over its row.
+fn expander(
+    ctx: &CellCtx<'_>,
+    position: CellPosition,
+    selected: bool,
+    open: bool,
+    p: &CellarPalette,
+) -> El {
+    let open_key = ctx.key.to_owned();
+    let badge = icon(&EXPAND, p.px(13.))
+        .key(format!(
+            "{}-expand-{}-{}",
+            ctx.key, position.row, position.column
+        ))
+        .color(if open { p.accent } else { p.fg_muted })
+        .a11y_hidden()
+        .on_press(move |app: &mut CellarApp| {
+            if let Some(grid) = grid_mut(app, &open_key) {
+                grid.rich_popover = Some(position);
+                grid.date_popover = None;
+                grid.foreign_key_popover = None;
+            }
+        });
+    if open {
+        badge
+    } else {
+        badge.group_opacity(if selected { 1.0 } else { 0.0 }, 1.0)
+    }
+}
+
 fn rich_content(
     ctx: &CellCtx<'_>,
     row_index: usize,
@@ -424,7 +450,7 @@ fn rich_content(
     value: Option<&CellValue>,
 ) -> El {
     let p = ctx.palette();
-    let mono = TextStyle::new(p.px(12.), 400.).mono();
+    let mono = TextStyle::new(p.px(13.), 400.).mono();
     let mut line = row()
         .grow(1.0)
         .min_w(0.0)
@@ -496,72 +522,18 @@ fn rich_content(
                 );
             }
         }
-        let open_key = ctx.key.to_owned();
-        let mut badge = icon(&EXPAND, p.px(9.))
-            .color(if open { p.accent } else { p.fg_muted })
-            .a11y_hidden()
-            .on_press(move |app: &mut CellarApp| {
-                if let Some(grid) = grid_mut(app, &open_key) {
-                    grid.rich_popover = Some(position);
-                    grid.date_popover = None;
-                    grid.foreign_key_popover = None;
-                }
-            });
-        if !open {
-            badge = badge.opacity(if selected { 1.0 } else { 0.55 });
-        }
-        line = line.child(el().grow(1.0)).child(badge);
+        line = line
+            .child(el().grow(1.0))
+            .child(expander(ctx, position, selected, open, p));
         return super::rich::attach(ctx, position, line, open);
     }
 
-    // A text column holding JSON reads as JSON, inline and highlighted.
-    if let Some(CellValue::Text(raw)) = value
-        && raw.len() <= JSON_PROBE_LIMIT
-    {
-        let trimmed = raw.trim_start();
-        let looks_json = trimmed.starts_with('{') || trimmed.starts_with('[');
-        if looks_json && let Ok(json) = serde_json::from_str::<serde_json::Value>(raw) {
-            let open_key = ctx.key.to_owned();
-            let mut badge = icon(&EXPAND, p.px(9.))
-                .color(if open { p.accent } else { p.fg_muted })
-                .a11y_hidden()
-                .on_press(move |app: &mut CellarApp| {
-                    if let Some(grid) = grid_mut(app, &open_key) {
-                        grid.rich_popover = Some(position);
-                        grid.date_popover = None;
-                        grid.foreign_key_popover = None;
-                    }
-                });
-            if !open {
-                badge = badge.opacity(if selected { 1.0 } else { 0.55 });
-            }
-            return super::rich::attach(
-                ctx,
-                position,
-                row()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .shrink()
-                    .items_center()
-                    .gap(p.px(4.))
-                    .child(json_text_el(&json, p))
-                    .child(el().grow(1.0))
-                    .child(badge),
-                open,
-            );
-        }
-    }
-
-    let color = match value {
-        Some(CellValue::Bool(true)) => p.insert,
-        Some(CellValue::Bool(false)) => p.prod,
-        _ if is_null => p.fg_muted,
-        _ => p.fg_secondary,
-    };
-    let style = if is_null { mono.italic() } else { mono };
+    // `CellValue::Text` is plain text, including a JSON-shaped `nvarchar`: GPUI
+    // only syntax-highlighted real JSON values, never strings that look like it.
+    let color = if is_null { p.fg_muted } else { p.fg_secondary };
     row().grow(1.0).min_w(0.0).shrink().items_center().child(
         text(inline_control(display.to_owned()))
-            .font(style)
+            .font(mono)
             .color(color)
             .truncate()
             .shrink()
@@ -578,7 +550,7 @@ fn json_text_el(value: &serde_json::Value, p: &CellarPalette) -> El {
         .map(|(range, token)| Span::new(range.start, range.end).color(json_color(*token, p)))
         .collect::<Vec<_>>();
     text(highlighted.text)
-        .font(TextStyle::new(p.px(12.), 400.).mono())
+        .font(TextStyle::new(p.px(13.), 400.).mono())
         .color(p.fg_secondary)
         .spans(spans)
         .nowrap()

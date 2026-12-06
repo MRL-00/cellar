@@ -206,7 +206,12 @@ pub fn cellar_kit(
     k.glyph.eye = &assets::EYE;
     k.glyph.eye_off = &assets::EYE_OFF;
     rune::text::choose_families(SANS_FAMILY, mono_family);
-    k.ty.mono = TextStyle::new(13., 400.).mono().lh(18.);
+    // GPUI's monospace surfaces (messages, history, plan, keycaps, badges) are
+    // all `px(12.)`, and its data grid body is `ui_px(13.)` with a `px(10.5)`
+    // type label. A 11.5pt base lands on 11.94pt at the default 13.5pt
+    // preference, which is GPUI's `px(12.)` mono at the density the grid wants;
+    // a 13pt base (13.5pt scaled) read a size too large against its 25pt rows.
+    k.ty.mono = TextStyle::new(11.5, 400.).mono().lh(16.);
     for style in [
         &mut k.ty.ui,
         &mut k.ty.ui_medium,

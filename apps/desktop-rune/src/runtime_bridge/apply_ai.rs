@@ -14,20 +14,26 @@ pub(super) fn ai_models(
     match result {
         Ok(models) => {
             let provider = app.ai.config.provider;
+            // GPUI's `refresh_ai_models`: the provider is configured exactly
+            // when it answered with models, which it only does when a key (or
+            // ChatGPT session) exists. An unconfigured provider must fall back
+            // to `No model` + `Configure a provider`, not keep a stale model.
+            let configured = !models.is_empty();
             let (models, selected) = crate::runtime_bridge::ai::apply_models(
                 models,
                 app.ai.config.model_id.as_deref(),
                 provider,
             );
-            if !models.is_empty() {
-                app.ai.configured = true;
-            }
+            app.ai.configured = configured;
             app.ai.config.model_id = selected;
             app.ai.models = models;
             app.ai.error = None;
             let _ = app.ai.config.save();
         }
-        Err(error) => app.ai.error = Some(error),
+        Err(error) => {
+            app.ai.configured = false;
+            app.ai.error = Some(error);
+        }
     }
     true
 }
@@ -75,6 +81,10 @@ pub(super) fn ai_key_deleted(
     match result {
         Ok(()) => {
             app.ai.configured = false;
+            // GPUI's fold after a key removal: no models, so nothing selected.
+            app.ai.models.clear();
+            app.ai.models_loading = false;
+            app.ai.config.model_id = None;
             if let Some(settings) = app.modals.settings.as_mut() {
                 settings.ai_message = Some(Ok(format!("Key removed for {provider}")));
             }
@@ -107,6 +117,12 @@ pub(super) fn ai_key_status(
                 if app.ai.models.is_empty() && !app.ai.models_loading {
                     app.refresh_ai_models();
                 }
+            } else {
+                // The keychain has no key for this provider: GPUI's models
+                // round-trip would answer empty, so the drawer reads
+                // `No model` and offers `Configure a provider`.
+                app.ai.models.clear();
+                app.ai.config.model_id = None;
             }
             changed
         }

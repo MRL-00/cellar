@@ -162,11 +162,6 @@ pub fn open_editor(
     Some(editor_key)
 }
 
-/// Opens the calendar for a date/time cell (the cell's date badge).
-pub fn open_date_popover(app: &mut CellarApp, key: &str, position: CellPosition) {
-    let _ = open_editor(app, key, position, None);
-}
-
 /// The inner text field's key for a cell editor.
 pub fn editor_key(key: &str, row: usize, column: usize) -> String {
     format!("{key}-editor-{row}-{column}")

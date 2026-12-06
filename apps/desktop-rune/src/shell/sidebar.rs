@@ -65,7 +65,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
                         .key("connection-list")
                         .w_full()
                         .gap(p.px(1.))
-                        .py(p.px(4.))
+                        .pb(p.px(12.))
                         .child(list),
                 ),
             p,
@@ -90,7 +90,8 @@ fn header(app: &CellarApp, p: &CellarPalette) -> El {
                 .child(
                     text("Connections")
                         .font(TextStyle::new(p.px(10.5), 600.))
-                        .color(p.fg_tertiary),
+                        .text_case(rune::TextCase::Uppercase)
+                        .color(p.fg_muted),
                 )
                 .child(
                     row()
@@ -102,7 +103,7 @@ fn header(app: &CellarApp, p: &CellarPalette) -> El {
                         .child(
                             text(count.to_string())
                                 .font(TextStyle::new(p.px(10.), 500.))
-                                .color(p.fg_secondary),
+                                .color(p.fg_muted),
                         ),
                 ),
         )
@@ -116,11 +117,17 @@ fn header(app: &CellarApp, p: &CellarPalette) -> El {
                         .size(p.px(22.), p.px(22.))
                         .center()
                         .radius(p.px(4.))
+                        .hover_group()
                         .hover_fill(p.panel_raised)
                         .cursor(rune::Cursor::Pointer)
                         .help("New connection")
                         .on_press(|app: &mut CellarApp| app.open_connection_editor(None))
-                        .child(icon(&PLUS, p.px(12.)).color(p.fg_tertiary).a11y_hidden()),
+                        .child(
+                            icon(&PLUS, p.px(12.))
+                                .color(p.fg_muted)
+                                .group_color(p.fg)
+                                .a11y_hidden(),
+                        ),
                 )
                 .child(
                     row()
@@ -128,6 +135,7 @@ fn header(app: &CellarApp, p: &CellarPalette) -> El {
                         .size(p.px(22.), p.px(22.))
                         .center()
                         .radius(p.px(4.))
+                        .hover_group()
                         .hover_fill(p.panel_raised)
                         .cursor(rune::Cursor::Pointer)
                         .help("Connection actions")
@@ -143,15 +151,16 @@ fn header(app: &CellarApp, p: &CellarPalette) -> El {
                         })
                         .child(
                             icon(&ELLIPSIS, p.px(12.))
-                                .color(p.fg_tertiary)
+                                .color(p.fg_muted)
+                                .group_color(p.fg)
                                 .a11y_hidden(),
                         ),
                 ),
         )
 }
 
-/// The bordered filter box: `inset` fill, a `border_strong` hairline, a crisp
-/// search glyph, the placeholder when empty, and a clear button once typed in.
+/// The filter row: `inset` fill, a hairline `border`, the placeholder when
+/// empty with the `⌘F` hint, and a clear button once typed in.
 fn filter_row(app: &CellarApp, p: &CellarPalette) -> El {
     let k = &app.theme.kit;
     let typed = !app.sidebar.filter.text.is_empty();
@@ -160,18 +169,18 @@ fn filter_row(app: &CellarApp, p: &CellarPalette) -> El {
         .h(p.px(28.))
         .mx(p.px(8.))
         .mb(p.px(6.))
-        .px(p.px(7.))
+        .px(p.px(8.))
         .items_center()
         .gap(p.px(6.))
         .radius(p.px(4.))
-        .border(1.0, p.border_strong)
+        .border(1.0, p.border)
         .fill(p.inset)
-        .child(icon(&SEARCH, p.px(11.)).color(p.fg_tertiary).a11y_hidden())
+        .child(icon(&SEARCH, p.px(11.)).color(p.fg_muted).a11y_hidden())
         .child(
-            widgets::compact_input(&app.sidebar.filter, "Filter connections & tables", p)
+            widgets::compact_input(&app.sidebar.filter, "Filter…", p)
                 .height(p.px(20.))
                 .text_style(TextStyle::new(p.px(12.), 400.).lh(p.px(16.)))
-                .placeholder("Filter connections & tables…")
+                .placeholder("Filter…")
                 .on_edit(|app: &mut CellarApp| &mut app.sidebar.filter)
                 .build(k)
                 .key("sidebar-filter")
@@ -193,34 +202,49 @@ fn filter_row(app: &CellarApp, p: &CellarPalette) -> El {
                 })
                 .child(icon(&CLOSE, p.px(10.)).color(p.fg_tertiary).a11y_hidden()),
         );
+    } else {
+        field = field.child(widgets::keycap("⌘F", p));
     }
     field
 }
 
-/// The pinned bottom bar: a hairline divider over the Settings button.
-fn settings_bar(p: &CellarPalette, k: &Kit) -> El {
+/// The pinned bottom bar: a hairline divider over the Settings row.
+fn settings_bar(p: &CellarPalette, _k: &Kit) -> El {
     row()
         .key("sidebar-settings")
         .w_full()
-        .h(p.px(30.))
-        .px(p.px(10.))
+        .h(p.px(39.))
+        .py(p.px(6.))
         .items_center()
-        .gap(p.px(6.))
-        .border_sides([1.0, 0.0, 0.0, 0.0], p.border_divider)
-        .hover_fill(p.panel_raised)
-        .cursor(rune::Cursor::Pointer)
-        .help("Settings (⌘,)")
-        .on_press(|app: &mut CellarApp| {
-            app.open_settings(
-                cellar_app_core::domain::settings_search::SettingsCategory::Appearance,
-            );
-        })
+        .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
         .child(
-            icon(&SETTINGS, p.px(12.))
-                .color(p.fg_tertiary)
-                .a11y_hidden(),
+            row()
+                .w_full()
+                .h(p.px(27.))
+                .px(p.px(14.))
+                .items_center()
+                .gap(p.px(6.))
+                .hover_group()
+                .hover_fill(p.panel_raised)
+                .cursor(rune::Cursor::Pointer)
+                .help("Settings (⌘,)")
+                .on_press(|app: &mut CellarApp| {
+                    app.open_settings(
+                        cellar_app_core::domain::settings_search::SettingsCategory::Appearance,
+                    );
+                })
+                .child(
+                    icon(&SETTINGS, p.px(12.))
+                        .color(p.fg_secondary)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text("Settings")
+                        .font(TextStyle::new(p.px(12.), 400.))
+                        .color(p.fg_secondary)
+                        .group_color(p.fg),
+                ),
         )
-        .child(text("Settings").font(k.ty.small).color(p.fg_secondary))
 }
 
 fn empty_hint(p: &CellarPalette) -> El {
@@ -397,6 +421,7 @@ fn folder_group(
         .items_center()
         .gap(p.px(4.))
         .radius(p.px(3.))
+        .hover_group()
         .hover_fill(p.panel_muted)
         .cursor(rune::Cursor::Pointer)
         .on_drag_payload({
@@ -486,6 +511,7 @@ fn folder_group(
                 .size(p.px(20.), p.px(20.))
                 .center()
                 .radius(p.px(3.))
+                .group_opacity(0.0, 1.0)
                 .hover_fill(p.panel_raised)
                 .cursor(rune::Cursor::Pointer)
                 .help("Folder actions")
@@ -601,7 +627,6 @@ fn connection_row(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette)
     };
     let name = config.name.clone();
     let accent = config.color.as_deref().and_then(rune::color::hex);
-    let engine = crate::assets::engine_icon(config.engine);
     let connect = id.clone();
     let expand = id.clone();
 
@@ -645,18 +670,19 @@ fn connection_row(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette)
 
     element = element
         .child(
-            icon(
-                if expanded {
-                    &CHEVRON_DOWN
-                } else {
-                    &CHEVRON_RIGHT
-                },
-                p.px(10.),
-            )
-            .color(p.fg_muted)
-            .a11y_hidden(),
+            row().size(p.px(14.), p.px(14.)).center().child(
+                icon(
+                    if expanded {
+                        &CHEVRON_DOWN
+                    } else {
+                        &CHEVRON_RIGHT
+                    },
+                    p.px(10.),
+                )
+                .color(p.fg_muted)
+                .a11y_hidden(),
+            ),
         )
-        .child(icon(engine, p.px(12.)).color(p.fg_tertiary).a11y_hidden())
         .child(
             text(name)
                 .font(k.ty.small)
@@ -667,14 +693,30 @@ fn connection_row(app: &CellarApp, config: &ConnectionConfig, p: &CellarPalette)
         );
 
     if production {
-        element = element.child(widgets::prod_badge(p));
+        element = element.child(prod_pill(p));
     }
     element.child(
-        el().size(p.px(6.), p.px(6.))
+        el().ml(p.px(4.))
+            .size(p.px(6.), p.px(6.))
             .radius(p.px(3.))
             .fill(state_color)
             .label("connection state"),
     )
+}
+
+/// The `PROD` tag beside a production connection: a 9 point warning wash with no
+/// border, as GPUI draws it.
+fn prod_pill(p: &CellarPalette) -> El {
+    row()
+        .px(p.px(4.))
+        .center()
+        .radius(p.px(3.))
+        .fill(p.warn_soft)
+        .child(
+            text("PROD")
+                .font(TextStyle::new(p.px(9.), 400.))
+                .color(p.warn),
+        )
 }
 
 /// Click semantics shared by a row press: expand (and connect) or collapse.

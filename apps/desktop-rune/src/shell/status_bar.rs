@@ -6,7 +6,7 @@ use cellar_app_core::model::{QueryState, TabKind};
 use rune::{El, TextStyle, el, icon, row, text};
 
 use crate::STATUS_BAR_HEIGHT;
-use crate::assets::{CHECK, LOCK};
+use crate::assets::{LOCK, USER};
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
 use crate::widgets;
@@ -17,9 +17,11 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
     let connected = config
         .is_some_and(|config| status::is_connected(Some(app.model.connection_state(&config.id))));
 
-    let mut left = row()
+    // GPUI keeps the identity group tight (5 points between dot, name, engine
+    // and driver) and spaces the session items 14 points apart.
+    let mut identity = row()
         .items_center()
-        .gap(p.px(12.))
+        .gap(p.px(5.))
         .child(
             row()
                 .size(p.px(10.), p.px(10.))
@@ -46,39 +48,30 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
             .color(p.fg_secondary),
         );
 
+    let mut left = row().items_center().gap(p.px(14.));
     if let Some(config) = config {
         let engine_color =
             rune::color::hex(cellar_app_core::theme_tokens::engine_color(config.engine))
                 .unwrap_or(p.fg_secondary);
-        left = left.child(muted_dot(p)).child(
+        identity = identity.child(muted_dot(p)).child(
             text(status::engine_label(config))
-                .font(TextStyle::new(p.px(10.5), 600.))
+                .font(TextStyle::new(p.px(11.), 400.))
                 .color(engine_color),
         );
         if let Some(info) = app.driver_infos.get(&config.id) {
-            left = left.child(muted_dot(p)).child(
+            identity = identity.child(muted_dot(p)).child(
                 text(status::short_driver_version(&info.version))
                     .font(TextStyle::new(p.px(11.), 400.).mono())
                     .color(p.fg_muted),
             );
         }
-        left = left.child(muted_dot(p)).child(
-            text(status::session_label(config))
-                .font(TextStyle::new(p.px(11.), 400.).mono())
-                .color(p.fg_muted),
-        );
+    }
+    left = left.child(identity);
+
+    if let Some(config) = config {
+        left = left.child(status_item(&USER, status::session_label(config), p, true));
         if let Some(badge) = status::ssl_badge(config) {
-            left = left.child(
-                row()
-                    .items_center()
-                    .gap(p.px(4.))
-                    .child(icon(&LOCK, p.px(10.)).color(p.fg_muted).a11y_hidden())
-                    .child(
-                        text(badge)
-                            .font(TextStyle::new(p.px(11.), 400.))
-                            .color(p.fg_muted),
-                    ),
-            );
+            left = left.child(status_item(&LOCK, badge, p, false));
         }
         if config.env_tag == Some(cellar_core::driver::EnvTag::Prod) {
             left = left.child(widgets::prod_badge(p));
@@ -89,7 +82,7 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
 
     let mut right = row()
         .items_center()
-        .gap(p.px(12.))
+        .gap(p.px(14.))
         .child(metrics(app, active_tab, p))
         .child(
             text(status::encoding_label())
@@ -119,14 +112,6 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
         );
     }
 
-    let tabs = app.model.tabs().len();
-    if tabs > 0 {
-        right = right.child(
-            text(format!("{tabs} {}", if tabs == 1 { "tab" } else { "tabs" }))
-                .font(TextStyle::new(p.px(11.), 400.))
-                .color(p.fg_muted),
-        );
-    }
     row()
         .key("status-bar")
         .w_full()
@@ -138,6 +123,19 @@ pub fn render(app: &CellarApp, p: &CellarPalette) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
         .child(left)
         .child(right)
+}
+
+/// A session fact with its icon: `user@host` in mono, `SSL · prefer` in the UI
+/// face, as GPUI prints them.
+fn status_item(glyph: &'static rune::Icon, label: String, p: &CellarPalette, mono: bool) -> El {
+    let style = TextStyle::new(p.px(11.), 400.);
+    let style = if mono { style.mono() } else { style };
+    row()
+        .h(p.px(18.))
+        .items_center()
+        .gap(p.px(5.))
+        .child(icon(glyph, p.px(10.)).color(p.fg_muted).a11y_hidden())
+        .child(text(label).font(style).color(p.fg_muted))
 }
 
 fn muted_dot(p: &CellarPalette) -> El {
@@ -171,12 +169,11 @@ fn metrics(
             } => metric_row(
                 status::query_metrics_label(Some((*rows_received, false, *duration_ms))),
                 p,
-                true,
             ),
             QueryState::Running { rows_received } => {
-                metric_row(format!("{rows_received} rows · running"), p, false)
+                metric_row(format!("{rows_received} rows · running"), p)
             }
-            QueryState::Error(_) => metric_row(status::query_metrics_label(None), p, false),
+            QueryState::Error(_) => metric_row(status::query_metrics_label(None), p),
             QueryState::Editing => placeholder_metrics(p),
         },
         TabKind::Table { .. } => {
@@ -191,11 +188,10 @@ fn metrics(
                         summary.duration_ms,
                     ))),
                     p,
-                    true,
                 ),
                 None => match app.table_grid(tab.id) {
                     Some(grid) if !grid.rows.is_empty() => {
-                        metric_row(format!("{} rows", grid.rows.len()), p, false)
+                        metric_row(format!("{} rows", grid.rows.len()), p)
                     }
                     _ => placeholder_metrics(p),
                 },
@@ -205,15 +201,13 @@ fn metrics(
     }
 }
 
-fn metric_row(label: String, p: &CellarPalette, done: bool) -> El {
-    let mut item = row().h(p.px(18.)).items_center().gap(p.px(5.));
-    if done {
-        item = item.child(icon(&CHECK, p.px(10.)).color(p.accent).a11y_hidden());
-    }
-    item.child(
+/// Query metrics: no success tick, just the numbers in the bar's tone, as GPUI
+/// prints them.
+fn metric_row(label: String, p: &CellarPalette) -> El {
+    row().h(p.px(18.)).items_center().gap(p.px(5.)).child(
         text(label)
             .font(TextStyle::new(p.px(11.), 400.).mono())
-            .color(if done { p.fg_secondary } else { p.fg_muted }),
+            .color(p.fg_tertiary),
     )
 }
 

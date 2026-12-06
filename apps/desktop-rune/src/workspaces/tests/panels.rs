@@ -27,8 +27,8 @@ fn panel_app(tab: BottomPanelTabChoice) -> (CellarApp, u64) {
 }
 
 #[test]
-fn the_bottom_header_shows_all_six_tabs_with_badges() {
-    let (mut app, _) = panel_app(BottomPanelTabChoice::Messages);
+fn the_bottom_header_shows_gpuis_six_tabs_with_badges() {
+    let (mut app, _) = panel_app(BottomPanelTabChoice::Results);
     app.bottom.push_message("Connected");
     app.bottom.history.push(HistoryRow {
         id: 1,
@@ -43,11 +43,11 @@ fn the_bottom_header_shows_all_six_tabs_with_badges() {
     });
     let runtime = render(app);
     for tab in [
+        BottomPanelTabChoice::Results,
         BottomPanelTabChoice::Messages,
-        BottomPanelTabChoice::Notices,
-        BottomPanelTabChoice::History,
         BottomPanelTabChoice::Plan,
-        BottomPanelTabChoice::Structure,
+        BottomPanelTabChoice::History,
+        BottomPanelTabChoice::Notices,
         BottomPanelTabChoice::FindUsages,
     ] {
         assert!(
@@ -56,14 +56,49 @@ fn the_bottom_header_shows_all_six_tabs_with_badges() {
             tab.label()
         );
     }
+    // `Plan` keeps GPUI's short label, and `Structure` only appears when the
+    // schema tree has revealed it.
+    assert!(has_text(&runtime, "Plan"));
+    assert!(!has_text(&runtime, "Execution Plan"));
+    assert!(runtime.find("bottom-tab-structure").is_none());
     assert!(runtime.find("bottom-close").is_some());
-    assert!(has_text(&runtime, "Execution Plan"));
-    assert!(has_text(&runtime, "1,000 rows"));
+    // The Results badge is the query's row count.
+    assert!(has_text(&runtime, "1000"));
+}
+
+#[test]
+fn the_results_tab_explains_that_table_rows_are_already_shown() {
+    let mut app = connected_app();
+    app.model.open_table(cellar_app_core::model::TableTarget {
+        connection_id: "conn".into(),
+        database: "app".into(),
+        schema: "public".into(),
+        table: "users".into(),
+    });
+    app.panels.bottom_panel_open = true;
+    app.bottom_panel_tab = BottomPanelTabChoice::Results;
+    let runtime = render(app);
+    assert!(has_text(&runtime, "Table rows are already shown"));
+    assert!(has_text(
+        &runtime,
+        "app.public.users is a table-browsing tab. The Results grid is reserved \
+         for SQL query output — open a query tab and run a statement to use it."
+    ));
+}
+
+#[test]
+fn the_results_tab_reports_a_query_without_rows_yet() {
+    let (app, _) = app_with_query("select 1");
+    let mut app = app;
+    app.panels.bottom_panel_open = true;
+    app.bottom_panel_tab = BottomPanelTabChoice::Results;
+    let runtime = render(app);
+    assert!(has_text(&runtime, "Run a query to see results"));
 }
 
 #[test]
 fn the_header_is_the_gpui_28pt_strip() {
-    let (app, _) = panel_app(BottomPanelTabChoice::Messages);
+    let (app, _) = panel_app(BottomPanelTabChoice::Results);
     let runtime = render(app);
     let header = rect(&runtime, "bottom-panel-header");
     assert!(
@@ -72,8 +107,13 @@ fn the_header_is_the_gpui_28pt_strip() {
         header[3]
     );
     assert!(runtime.find("bottom-breadcrumb").is_some());
-    assert!(has_text(&runtime, "Collapse"));
-    assert!(has_text(&runtime, "Execution Plan"));
+    assert!(has_text(&runtime, "query tab"));
+    // Icon-only actions: no "Clear" or "Collapse" text labels.
+    assert!(runtime.find("bottom-export").is_some());
+    assert!(runtime.find("bottom-expand").is_some());
+    assert!(runtime.find("bottom-close").is_some());
+    assert!(!has_text(&runtime, "Collapse"));
+    assert!(!has_text(&runtime, "Clear"));
 }
 
 #[test]

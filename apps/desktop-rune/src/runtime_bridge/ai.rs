@@ -28,8 +28,9 @@ pub const AI_CHUNK_CHARS: usize = 48;
 impl CellarApp {
     /// Boot-time AI setup, mirroring the GPUI client's `initialize_ai`.
     ///
-    /// Without this the drawer renders `no model` and an empty picker until the
-    /// user opens Settings: nothing ever asked for the provider's models.
+    /// Without this the drawer would never ask for the provider's models: GPUI
+    /// discovers them at launch and stays in its `Configure a provider` state
+    /// until a key answers with a non-empty list.
     pub fn initialize_ai(&mut self) {
         self.ai.error = None;
         self.seed_default_ai_model();
@@ -37,12 +38,17 @@ impl CellarApp {
         self.refresh_ai_models();
     }
 
-    /// Fill in a provider default when nothing is persisted.
+    /// Fill in a provider default, but only for a provider that already has a
+    /// key (or a ChatGPT session).
     ///
-    /// The default is what the header renders until discovery answers; it is
-    /// never written to `ai.json` on its own, so an unconfigured install does
-    /// not gain a fake preference.
+    /// GPUI never invents a model: an unconfigured install has `model_id: None`
+    /// and its composer reads `No model`, so seeding a default here would show
+    /// `deepseek-chat` over a provider that cannot answer a single prompt. The
+    /// default is also never written to `ai.json` on its own.
     pub fn seed_default_ai_model(&mut self) {
+        if !self.ai.configured {
+            return;
+        }
         if self
             .ai
             .config
@@ -229,6 +235,9 @@ impl CellarApp {
         self.ai.config.provider = provider;
         self.ai.config.model_id = None;
         self.ai.models.clear();
+        // GPUI clears `configured` on a provider switch: the keychain is per
+        // provider, so until the new one answers we know nothing.
+        self.ai.configured = false;
         self.ai.error = None;
         self.ai.models_loading = false;
         self.ai.provider_dropdown_open = false;
@@ -416,21 +425,19 @@ impl CellarApp {
 
 /// Fold a provider's answer into the drawer's picker state.
 ///
-/// Kept separate from the event plumbing so the "never lose the selected model"
-/// rule is testable without a network call.
+/// This is GPUI's `refresh_ai_models` fold, kept separate from the event
+/// plumbing so the rule is testable without a network call: an empty list means
+/// the provider has no usable key, so *nothing* is selected and the composer
+/// shows `No model` while the empty state offers `Configure a provider`. A
+/// non-empty list keeps the user's model when it is still offered, else picks
+/// the first.
 pub fn apply_models(
     models: Vec<AiModel>,
     current: Option<&str>,
-    provider: AiProvider,
+    _provider: AiProvider,
 ) -> (Vec<AiModel>, Option<String>) {
     if models.is_empty() {
-        // No key, or nothing offered: keep the seeded default visible instead
-        // of regressing the header to `no model`.
-        let fallback = current
-            .map(str::to_owned)
-            .filter(|id| !id.trim().is_empty())
-            .unwrap_or_else(|| default_model_id(provider).to_owned());
-        return (models, Some(fallback));
+        return (models, None);
     }
     let selected = reconcile_model_id(&models, current);
     (models, selected)
@@ -476,14 +483,15 @@ mod tests {
         let (_, selected) = apply_models(vec![model("a")], Some("z"), AiProvider::Google);
         assert_eq!(selected.as_deref(), Some("a"));
 
-        // No key: the seeded default survives so the header never says
-        // `no model`.
+        // Without a key the provider answers with nothing, and GPUI shows no
+        // model at all: the composer reads `No model` and the empty state
+        // offers `Configure a provider`.
         let (models, selected) =
             apply_models(Vec::new(), Some("gemini-2.5-pro"), AiProvider::Google);
         assert!(models.is_empty());
-        assert_eq!(selected.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(selected, None);
         let (_, selected) = apply_models(Vec::new(), None, AiProvider::Deepseek);
-        assert_eq!(selected.as_deref(), Some("deepseek-chat"));
+        assert_eq!(selected, None);
     }
 
     #[test]

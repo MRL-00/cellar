@@ -20,6 +20,7 @@ use crate::theme::{
     CellarPalette, CellarTheme, DEFAULT_ACCENT, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE,
     MONO_FAMILY, cellar_kit, opaque_over, visible_accent,
 };
+use cellar_app_core::session::BottomPanelTab;
 
 /// A headless app with no saved connections and no disk-backed state.
 pub fn headless() -> CellarApp {
@@ -220,6 +221,52 @@ fn light_tokens_match_cellar() {
 }
 
 #[test]
+fn the_bottom_panel_opens_on_results_at_gpui_height() {
+    use crate::state::panels::{BottomPanelUiState, PanelLayout};
+
+    // GPUI's `CellarApp::new`: Results, and a 280pt panel before any saved shell.
+    assert_eq!(BottomPanelTab::default(), BottomPanelUiState::DEFAULT_TAB);
+    assert_eq!(BottomPanelUiState::DEFAULT_TAB, BottomPanelTab::Results);
+    let layout = PanelLayout::default();
+    assert!((layout.bottom_panel_height - 280.0).abs() < 1e-6);
+    assert!(!layout.bottom_panel_open, "no saved shell opens nothing");
+
+    // A headless app starts on Results, and GPUI labels the plan tab `Plan`.
+    let app = headless();
+    assert_eq!(app.bottom_panel_tab, BottomPanelTab::Results);
+    assert_eq!(BottomPanelTab::Plan.label(), "Plan");
+    assert!(!BottomPanelUiState::DEFAULT_TAB.label().contains("Plan"));
+}
+
+#[test]
+fn typography_matches_the_gpui_default_scale() {
+    // GPUI's `preferences.rs` default is 13.5pt with a 10..=22 range and a
+    // `ui_scale` of `font_size / 13`; `theme.rs` clamps to that same window.
+    assert!((DEFAULT_FONT_SIZE - 13.5).abs() < 1e-6);
+    assert!((MIN_FONT_SIZE - 10.).abs() < 1e-6);
+    assert!((MAX_FONT_SIZE - 22.).abs() < 1e-6);
+
+    let theme = CellarTheme::dark();
+    let scale = DEFAULT_FONT_SIZE / 13.;
+    let k = &theme.kit;
+    // The 13pt UI base becomes GPUI's `font_size_px` once scaled.
+    assert!((k.ty.ui.size - 13. * scale).abs() < 1e-4);
+    assert!((k.ty.small.size - 11. * scale).abs() < 1e-4);
+    // GPUI's mono surfaces are `px(12.)`: an 11.5pt base is 11.94pt scaled.
+    assert!((k.ty.mono.size - 11.5 * scale).abs() < 1e-4);
+    assert!((k.ty.mono.size - 12.).abs() < 0.1);
+    assert!(
+        (k.ty.mono.line_height - 16. * scale).abs() < 1e-4,
+        "mono keeps a 16pt line so 25pt rows stay crisp"
+    );
+    // Rows and tabs are GPUI's compact metrics, scaled.
+    assert!((theme.palette.row_height - 25. * scale).abs() < 1e-4);
+    assert!((theme.palette.tab_height - 30. * scale).abs() < 1e-4);
+    // ~38 rows fit in a 1000pt body, the density the screenshots show.
+    assert!((1000. / theme.palette.row_height).round() >= 38.);
+}
+
+#[test]
 fn density_and_scale_follow_the_cellar_metrics() {
     let compact = dark_palette();
     let scale = DEFAULT_FONT_SIZE / 13.;
@@ -304,11 +351,12 @@ fn kit_palette_mirrors_the_cellar_tokens() {
     assert_eq!(c.danger.fg, p.prod);
     assert_eq!(c.scrim, p.overlay);
     assert_eq!(theme.kit.blend_over, Some(p.panel));
-    // Fonts scale with the UI scale, and the mono face keeps Cellar's 18 point line height.
+    // Fonts scale with the UI scale, and mono keeps GPUI's `px(12.)` size and a
+    // 16 point line so 25pt rows stay crisp.
     let scale = p.ui_scale;
     assert!((theme.kit.ty.ui.size - 13. * scale).abs() < 1e-6);
-    assert!((theme.kit.ty.mono.size - 13. * scale).abs() < 1e-6);
-    assert!((theme.kit.ty.mono.line_height - 18. * scale).abs() < 1e-6);
+    assert!((theme.kit.ty.mono.size - 11.5 * scale).abs() < 1e-6);
+    assert!((theme.kit.ty.mono.line_height - 16. * scale).abs() < 1e-6);
     assert!(theme.kit.ty.mono.family == rune::Family::Mono);
 }
 

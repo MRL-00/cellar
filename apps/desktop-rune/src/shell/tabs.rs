@@ -5,8 +5,7 @@ use rune::{DragPayload, El, TextStyle, el, icon, row, text};
 use rune_kit::Menu;
 
 use crate::assets::{
-    CLOSE, DIAGRAM, DIFF, ELLIPSIS, HISTORY, PLUS, SPLIT_HORIZONTAL, SPLIT_VERTICAL, TABLE,
-    TERMINAL,
+    CLOSE, DIAGRAM, DIFF, HISTORY, PLUS, SPLIT_HORIZONTAL, SPLIT_VERTICAL, TABLE, TERMINAL,
 };
 use crate::state::{CellarApp, modals};
 use crate::theme::CellarPalette;
@@ -103,7 +102,7 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
         .h(p.tab_height)
         .w(p.px(28.))
         .center()
-        .child(icon(&PLUS, p.px(12.)).color(p.fg_secondary).a11y_hidden());
+        .child(icon(&PLUS, p.px(12.)).color(p.fg_tertiary).a11y_hidden());
     let plus = if can_query {
         plus.cursor(rune::Cursor::Pointer)
             .hover_fill(p.panel_raised)
@@ -143,26 +142,7 @@ pub fn render(app: &CellarApp, pane: Option<u8>) -> El {
                 can_split,
                 cellar_app_core::model::SplitOrientation::Vertical,
             ))
-            .child(reopen_button(app, pane, p))
-            .child(
-                row()
-                    .key(match pane {
-                        Some(pane) => format!("tab-menu-{pane}"),
-                        None => "tab-menu".into(),
-                    })
-                    .size(p.px(22.), p.px(22.))
-                    .center()
-                    .radius(p.px(4.))
-                    .hover_fill(p.panel_raised)
-                    .cursor(rune::Cursor::Pointer)
-                    .help("All actions (⌘K)")
-                    .on_press(|app: &mut CellarApp| app.open_command_palette())
-                    .child(
-                        icon(&ELLIPSIS, p.px(12.))
-                            .color(p.fg_tertiary)
-                            .a11y_hidden(),
-                    ),
-            ),
+            .child(reopen_button(app, pane, p)),
     )
 }
 
@@ -197,15 +177,7 @@ fn reopen_button(app: &CellarApp, pane: Option<u8>, p: &CellarPalette) -> El {
         .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
-        .child(
-            icon(&HISTORY, p.px(12.))
-                .color(if app.has_closed_tabs() {
-                    p.fg_secondary
-                } else {
-                    p.fg_muted
-                })
-                .a11y_hidden(),
-        );
+        .child(icon(&HISTORY, p.px(12.)).color(p.fg_muted).a11y_hidden());
     if app.has_closed_tabs() {
         button
             .cursor(rune::Cursor::Pointer)
@@ -237,14 +209,9 @@ fn split_button(
         .size(p.px(22.), p.px(22.))
         .center()
         .radius(p.px(4.))
-        .fill(if active {
-            p.accent_soft
-        } else {
-            rune::Color::TRANSPARENT
-        })
         .child(
             icon(glyph, p.px(12.))
-                .color(if active { p.accent } else { p.fg_secondary })
+                .color(if active { p.accent } else { p.fg_muted })
                 .a11y_hidden(),
         );
     if enabled {
@@ -297,6 +264,7 @@ fn tab_element(
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
         .fill(if active { p.bg } else { p.panel })
         .cursor(rune::Cursor::Pointer)
+        .hover_group()
         .hover_fill(if active { p.bg } else { p.panel_raised })
         .on_drag_payload(move |_app: &CellarApp| {
             Some(DragPayload::tagged("cellar/tab", TabDrag { id }))
@@ -361,11 +329,15 @@ fn tab_element(
     }
     if dirty {
         element = element.child(
-            row().key(format!("tab-{id}-dirty")).center().child(
-                el().size(p.px(6.), p.px(6.))
-                    .radius(p.px(3.))
-                    .fill(p.fg_muted),
-            ),
+            row()
+                .key(format!("tab-{id}-dirty"))
+                .center()
+                .group_opacity(1.0, 0.0)
+                .child(
+                    el().size(p.px(6.), p.px(6.))
+                        .radius(p.px(3.))
+                        .fill(p.fg_muted),
+                ),
         );
     }
 
@@ -375,13 +347,18 @@ fn tab_element(
             .size(p.px(16.), p.px(16.))
             .center()
             .radius(p.px(3.))
+            // Closed tabs show their close button only while the tab is hovered,
+            // as GPUI does, so idle strips stay quiet.
+            .group_opacity(if active { 1.0 } else { 0.0 }, 1.0)
+            .hover_group()
             .hover_fill(p.panel_raised)
             .cursor(rune::Cursor::Pointer)
             .help("Close tab")
             .on_press(move |app: &mut CellarApp| close_tab(app, id))
             .child(
                 icon(&CLOSE, p.px(10.))
-                    .color(if active { p.fg_secondary } else { p.fg_muted })
+                    .color(p.fg_muted)
+                    .group_color(p.fg)
                     .a11y_hidden(),
             ),
     )

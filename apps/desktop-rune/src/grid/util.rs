@@ -59,8 +59,8 @@ pub fn column_index(id: &str) -> Option<usize> {
     id.strip_prefix('c')?.parse().ok()
 }
 
-/// The row-number gutter's width, matching the GPUI grid.
-pub const GUTTER_WIDTH: f32 = 38.0;
+/// The row-number gutter's width, matching the GPUI grid's 36 pt column.
+pub const GUTTER_WIDTH: f32 = 36.0;
 
 /// The column type's icon and tint: the shared GPUI mapping, extended for the
 /// types Cellar's engines return that the classic grid already had glyphs for.

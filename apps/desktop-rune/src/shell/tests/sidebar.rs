@@ -52,11 +52,27 @@ fn sidebar_folders_render_their_children() {
         children: vec!["one".into()],
         color: Some("#4f8ff7".into()),
     }];
-    let runtime = runtime(app);
+    let mut runtime = runtime(app);
     assert!(runtime.find("folder-folder-1").is_some());
     assert!(runtime.find("folder-actions-folder-1").is_some());
     assert!(runtime.find("connection-one").is_some());
     assert!(has_text(&runtime, "Work"));
+
+    // A folder's `…` button stays hidden until the row is hovered, so unhovered
+    // rows carry the chevron, colour, name and count only.
+    let opacity = |runtime: &Runtime<CellarApp>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no element keyed {key:?}"))
+            .opacity
+    };
+    assert_eq!(opacity(&runtime, "folder-actions-folder-1"), 0.0);
+    let [x, y, w, h] = rect(&runtime, "folder-folder-1");
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    runtime.frame(0.0);
+    assert_eq!(opacity(&runtime, "folder-actions-folder-1"), 1.0);
 }
 
 #[test]
@@ -322,6 +338,15 @@ fn sidebar_filter_is_visible_with_a_placeholder_and_clear_button() {
     app.model = cellar_app_core::model::AppModel::new(vec![config("one", "Analytics")]);
     let runtime = runtime(app);
 
+    // The filter box carries a hairline, not a strong outline: GPUI's row reads
+    // as an inset well rather than a bright rectangle.
+    let filter = runtime
+        .elements()
+        .into_iter()
+        .find(|element| element.key.as_deref() == Some("sidebar-filter"))
+        .expect("filter input");
+    assert_eq!(filter.border_color, None, "the input itself draws no box");
+
     // The field names itself for accessibility and for the placeholder, and it
     // fills the bordered box rather than collapsing to its intrinsic width.
     let field = runtime
@@ -338,8 +363,11 @@ fn sidebar_filter_is_visible_with_a_placeholder_and_clear_button() {
     let named = runtime
         .elements()
         .into_iter()
-        .any(|element| element.label.as_deref() == Some("Filter connections & tables"));
+        .any(|element| element.label.as_deref() == Some("Filter…"));
     assert!(named, "the filter input carries its placeholder name");
+    // The empty field advertises the focus shortcut instead of a clear button.
+    assert!(has_text(&runtime, "⌘F"), "{:?}", texts(&runtime));
+    assert!(runtime.find("sidebar-filter-clear").is_none());
 
     // Typing shows the clear affordance; pressing it empties the filter.
     let mut runtime = runtime;

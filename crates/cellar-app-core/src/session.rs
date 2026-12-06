@@ -46,7 +46,10 @@ impl BottomPanelTab {
         match self {
             Self::Results => "Results",
             Self::Messages => "Messages",
-            Self::Plan => "Execution Plan",
+            // GPUI's `bottom_panel_header.rs` labels this tab `Plan`; the
+            // longer `Execution Plan` pushed the trailing tabs out of the
+            // 28pt header.
+            Self::Plan => "Plan",
             Self::History => "History",
             Self::Notices => "Notices",
             Self::Structure => "Structure",
@@ -449,6 +452,25 @@ mod tests {
         assert_eq!(state.clamped_bottom_height(&layout, 1.), 140.);
         assert_eq!(SavedLayout::default().bottom_tab, BottomPanelTab::Results);
         assert_eq!(BottomPanelTab::Notices.label(), "Notices");
+    }
+
+    #[test]
+    fn bottom_panel_defaults_and_labels_match_the_gpui_header() {
+        // The GPUI shell opens on Results and never renames the Plan tab.
+        assert_eq!(BottomPanelTab::default(), BottomPanelTab::Results);
+        assert_eq!(BottomPanelTab::Plan.label(), "Plan");
+        for tab in [
+            BottomPanelTab::Results,
+            BottomPanelTab::Messages,
+            BottomPanelTab::Plan,
+            BottomPanelTab::History,
+            BottomPanelTab::Notices,
+            BottomPanelTab::Structure,
+            BottomPanelTab::FindUsages,
+        ] {
+            assert!(!tab.label().is_empty());
+            assert!(!tab.id().is_empty());
+        }
     }
 
     #[test]

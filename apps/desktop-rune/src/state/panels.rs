@@ -125,6 +125,14 @@ impl Default for BottomPanelUiState {
     }
 }
 
+impl BottomPanelUiState {
+    /// The tab the panel opens on. GPUI's `CellarApp::new` sets
+    /// `bottom_panel_tab: BottomPanelTab::Results`, so a fresh install never
+    /// lands on an empty Plan or History tab.
+    pub const DEFAULT_TAB: cellar_app_core::session::BottomPanelTab =
+        cellar_app_core::session::BottomPanelTab::Results;
+}
+
 /// Result of the last "Find usages" search.
 #[derive(Clone, Debug, Default)]
 pub struct FindUsagesState {
@@ -223,7 +231,9 @@ impl Default for PanelLayout {
             sidebar_open: true,
             sidebar_width: crate::DEFAULT_SIDEBAR_WIDTH,
             bottom_panel_open: false,
-            bottom_panel_height: 200.0,
+            // GPUI's `CellarApp::new`: 280pt when no saved shell exists, and
+            // the panel opens on `BottomPanelTab::Results`.
+            bottom_panel_height: 280.0,
             ai_panel_open: false,
             ai_panel_width: 340.0,
             split_ratio: 0.5,

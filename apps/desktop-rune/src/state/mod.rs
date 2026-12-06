@@ -109,10 +109,9 @@ impl CellarApp {
     ) -> Self {
         let (event_tx, event_rx) = mpsc::channel();
         let panels = panels_for(&sidebar_layout);
-        let bottom_panel_tab = sidebar_layout
-            .shell
-            .map(|_| BottomPanelTab::Results)
-            .unwrap_or_default();
+        // GPUI opens the bottom panel on Results, whether or not a shell layout
+        // was restored; `restore_session` may still move it from there.
+        let bottom_panel_tab = BottomPanelUiState::DEFAULT_TAB;
         let theme = theme_for(&preferences, preferences.theme == Theme::Dark);
         let mut app = Self {
             model: AppModel::new(connections),

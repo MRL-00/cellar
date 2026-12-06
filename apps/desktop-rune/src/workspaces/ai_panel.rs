@@ -1,22 +1,26 @@
 //! The right-hand AI chat drawer.
 //!
-//! Provenance: the schema context chip is computed live from
-//! [`cellar_app_core::domain::ai_context`] over [`CellarApp::model`], so it
-//! counts the tables the next request would actually send — not just the ones
-//! the last request happened to use. The transcript renders assistant prose as
-//! Markdown with dedicated SQL cards, and every card action is explicit. No
-//! provider key or connection secret ever reaches this module — it only formats
-//! text `runtime_bridge::ai` assembled.
+//! Provenance: `ai_panel.rs` (GPUI 1.0.14). The drawer is three bands stacked
+//! on `panel` with a single left border:
+//!
+//! 1. a 32pt header that always names the assistant (`AI Assistant`), with the
+//!    new-thread, settings, and close icon buttons on the right;
+//! 2. a `Context` strip of `schema` / `table` / `query` chips directly under it,
+//!    clickable to inspect the exact context a send would carry;
+//! 3. the transcript above one compact composer card — model selector and
+//!    read-only selector on the left of the bottom row, circular Send on the
+//!    right, and no repeated footer lines underneath.
+//!
+//! The empty state is centred in the height left between the strip and the
+//! composer, and swaps its starter prompts for a single `Configure a provider`
+//! pill until a key and model exist. No provider key or connection secret ever
+//! reaches this module — it only formats text `runtime_bridge::ai` assembled.
 
-use cellar_app_core::domain::ai_config::AiProvider;
 use rune::{El, TextStyle, el, icon, row, text};
 use rune_kit::{Kit, TextArea};
 
-use super::ai_context_view::{
-    context_inspector, context_snapshot, model_label, provider_default_model, provider_label,
-};
-use super::{engine_color, hairline, icon_action, keycap};
-use crate::assets::{BOT, CHEVRON_DOWN, CLOSE, SEND, STOP, TRASH, TREE};
+use super::ai_context_view::{context_chips, context_inspector, model_label, provider_label};
+use crate::assets::{BOT, CHEVRON_DOWN, CLOSE, CONTEXT, PLUS, SEND, SETTINGS, STOP};
 use crate::state::CellarApp;
 use crate::theme::CellarPalette;
 
@@ -24,23 +28,199 @@ use crate::theme::CellarPalette;
 pub(super) fn ai_panel(app: &CellarApp) -> El {
     let p = &app.theme.palette;
     let k = &app.theme.kit;
-    let mut drawer = rune::col()
+    rune::col()
         .key("ai-panel")
         .w(app.panels.ai_panel_width)
         .h_full()
         .min_h(0.0)
         .fill(p.panel)
-        .border(1.0, p.border_divider)
+        .border_sides([0.0, 0.0, 0.0, 1.0], p.border)
         .child(header(app))
-        .children(provider_menu(app))
-        .children(model_menu(app))
+        .child(context_strip(app))
         .children(context_inspector(app))
-        .child(hairline(p));
+        .child(transcript(app))
+        .children(model_menu(app))
+        .child(composer(app, k))
+}
 
-    let mut transcript = rune::col().key("ai-transcript").w_full().gap(p.px(12.));
-    if app.ai.messages.is_empty() {
-        transcript = transcript.child(empty_state(app, p));
+// ---------------------------------------------------------------------------------------------
+// Header
+// ---------------------------------------------------------------------------------------------
+
+/// The 32pt header: the assistant's name, then new-thread, settings, and close.
+///
+/// The title is never dropped: it is the one stable label the drawer carries at
+/// every width. New-thread is the only conditional control — with no messages
+/// there is nothing to clear, so it greys out instead of disappearing.
+fn header(app: &CellarApp) -> El {
+    let p = &app.theme.palette;
+    let has_messages = !app.ai.messages.is_empty();
+    row()
+        .key("ai-header")
+        .w_full()
+        .h(p.px(32.))
+        .items_center()
+        .justify_between()
+        .pl(p.px(10.))
+        .pr(p.px(8.))
+        .fill(p.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .child(
+            row()
+                .items_center()
+                .gap(p.px(6.))
+                .child(icon(&BOT, p.px(12.)).color(p.accent).a11y_hidden())
+                .child(
+                    text("AI Assistant")
+                        .font(TextStyle::new(p.px(12.), 600.))
+                        .color(p.fg)
+                        .truncate(),
+                ),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(p.px(1.))
+                .child(header_icon(
+                    "ai-new-thread",
+                    &PLUS,
+                    has_messages,
+                    p,
+                    |app| {
+                        app.clear_ai_transcript();
+                    },
+                ))
+                .child(header_icon("ai-settings", &SETTINGS, true, p, |app| {
+                    app.open_settings(
+                        cellar_app_core::domain::settings_search::SettingsCategory::Ai,
+                    );
+                }))
+                .child(header_icon("ai-close", &CLOSE, true, p, |app| {
+                    app.panels.ai_panel_open = false;
+                })),
+        )
+}
+
+/// A 22pt square icon button, as `panel_icon` draws it: muted glyph, raised
+/// hover, and 45% opacity when the action has nothing to do.
+fn header_icon(
+    key: &'static str,
+    glyph: &'static rune::Icon,
+    enabled: bool,
+    p: &CellarPalette,
+    run: impl Fn(&mut CellarApp) + 'static,
+) -> El {
+    let button = row()
+        .key(key)
+        .size(p.px(22.), p.px(22.))
+        .center()
+        .radius(p.px(4.))
+        .child(icon(glyph, p.px(12.)).color(p.fg_muted).a11y_hidden());
+    if enabled {
+        button.hover_fill(p.panel_raised).on_press(run)
+    } else {
+        button.opacity(0.45)
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Context strip
+// ---------------------------------------------------------------------------------------------
+
+/// The strip under the header: `Context` plus one chip per schema / table /
+/// query the next request would carry. Clicking it opens the inspector, which
+/// lists every column behind those chips.
+fn context_strip(app: &CellarApp) -> El {
+    let p = &app.theme.palette;
+    let chips = context_chips(app);
+    let open = app.ai.show_context_popover;
+    let mut strip = row()
+        .key("ai-context")
+        .w_full()
+        .items_center()
+        .flex_wrap()
+        .gap(p.px(4.))
+        .px(p.px(10.))
+        .py(p.px(6.))
+        .fill(if open { p.panel_muted } else { p.panel })
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .hover_fill(p.panel_muted)
+        .on_press(|app: &mut CellarApp| {
+            app.ai.show_context_popover = !app.ai.show_context_popover;
+        })
+        .child(
+            row()
+                .items_center()
+                .gap(p.px(4.))
+                .mr(p.px(2.))
+                .child(icon(&CONTEXT, p.px(11.)).color(p.fg_muted).a11y_hidden())
+                .child(
+                    text("Context")
+                        .font(TextStyle::new(p.px(11.5), 400.))
+                        .color(p.fg_muted),
+                ),
+        );
+    if chips.is_empty() {
+        strip = strip.child(
+            text("no active connection")
+                .font(TextStyle::new(p.px(11.5), 400.))
+                .color(p.fg_muted),
+        );
+    }
+    for (kind, value) in chips {
+        strip = strip.child(
+            row()
+                .key(format!("ai-context-chip-{kind}-{value}"))
+                .h(p.px(20.))
+                .items_center()
+                .gap(p.px(4.))
+                .radius(p.px(4.))
+                .fill(p.panel_raised)
+                .px(p.px(6.))
+                .child(
+                    text(kind)
+                        .font(TextStyle::new(p.px(11.5), 400.))
+                        .color(p.fg_muted),
+                )
+                .child(
+                    text(value)
+                        .font(TextStyle::new(p.px(11.5), 400.).mono())
+                        .color(p.fg_secondary)
+                        .truncate(),
+                ),
+        );
+    }
+    strip
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transcript
+// ---------------------------------------------------------------------------------------------
+
+/// The transcript band. With no messages the empty state fills and centres in
+/// the whole band; once messages exist the column sticks to the newest text.
+fn transcript(app: &CellarApp) -> El {
+    let p = &app.theme.palette;
+    let k = &app.theme.kit;
+    let band = rune::col()
+        .key("ai-messages")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .px(p.px(14.))
+        .pt(p.px(14.))
+        .pb(p.px(8.));
+    if app.ai.messages.is_empty() {
+        return band.child(
+            rune::col()
+                .key("ai-transcript")
+                .w_full()
+                .grow(1.0)
+                .center()
+                .child(empty_state(app, p)),
+        );
+    }
+    let mut transcript = rune::col().key("ai-transcript").w_full().gap(p.px(18.));
     for (index, message) in app.ai.messages.iter().enumerate().take(200) {
         transcript = transcript.child(super::ai_transcript::message_bubble(
             app, index, message, p, k,
@@ -51,205 +231,24 @@ pub(super) fn ai_panel(app: &CellarApp) -> El {
             row()
                 .key("ai-streaming")
                 .items_center()
-                .gap(p.px(6.))
-                .px(p.px(2.))
-                .child(
-                    row()
-                        .size(p.px(5.), p.px(5.))
-                        .radius(p.px(3.))
-                        .fill(p.accent),
-                )
+                .gap(p.px(8.))
+                .child(icon(&BOT, p.px(13.)).color(p.accent).a11y_hidden())
                 .child(
                     text("Thinking…")
-                        .font(TextStyle::new(p.px(11.), 400.))
+                        .font(TextStyle::new(p.px(12.), 400.))
                         .color(p.fg_muted),
                 ),
         );
     }
-
-    drawer = drawer.child(
-        rune::col()
-            .key("ai-messages")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .padding(p.px(12.))
-            .scroll(rune::ScrollSpec { stick_bottom: true })
-            .child(transcript),
-    );
-    drawer.child(hairline(p)).child(composer(app, k))
+    band.scroll(rune::ScrollSpec { stick_bottom: true })
+        .child(transcript)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Header
+// Model menu
 // ---------------------------------------------------------------------------------------------
 
-/// The 32pt header: title, provider pill, live context chip, clear, and close.
-/// The model picker lives in the composer, as `ai_panel.rs` puts it.
-fn header(app: &CellarApp) -> El {
-    let p = &app.theme.palette;
-    // A narrow drawer drops the title text rather than squeezing the pills; the
-    // bot glyph still marks the drawer, and the provider pill keeps its menu.
-    let show_title = app.panels.ai_panel_width >= 320.0;
-    let provider = app.ai.config.provider;
-    let tables = context_snapshot(app).tables.len();
-    let context_text = if tables == 1 {
-        "1 table".to_owned()
-    } else {
-        format!("{tables} tables")
-    };
-    let pill_style = |open: bool| {
-        rune::el()
-            .h(p.px(22.))
-            .px(p.px(5.))
-            .center()
-            .gap(p.px(4.))
-            .radius(p.px(4.))
-            .border(1.0, if open { p.accent } else { p.border })
-            .fill(if open { p.accent_soft } else { p.panel_raised })
-    };
-
-    let provider_pill = pill_style(app.ai.provider_dropdown_open)
-        .key("ai-provider")
-        .hover_fill(p.menu_hover)
-        .on_press(|app: &mut CellarApp| {
-            app.ai.provider_dropdown_open = !app.ai.provider_dropdown_open;
-            app.ai.model_dropdown_open = false;
-        })
-        .child(
-            text(provider_label(provider))
-                .font(TextStyle::new(p.px(11.), 500.))
-                .color(p.fg_secondary),
-        )
-        .child(
-            icon(&CHEVRON_DOWN, p.px(9.))
-                .color(if app.ai.provider_dropdown_open {
-                    p.accent
-                } else {
-                    p.fg_muted
-                })
-                .a11y_hidden(),
-        );
-
-    let context_open = app.ai.show_context_popover;
-    let context_pill = pill_style(context_open)
-        .key("ai-context")
-        .hover_fill(p.menu_hover)
-        .on_press(|app: &mut CellarApp| {
-            app.ai.show_context_popover = !app.ai.show_context_popover;
-        })
-        .child(
-            icon(&TREE, p.px(10.))
-                .color(if context_open { p.accent } else { p.fg_muted })
-                .a11y_hidden(),
-        )
-        .child(
-            text(context_text)
-                .font(TextStyle::new(p.px(11.), 500.))
-                .color(if tables > 0 {
-                    p.fg_secondary
-                } else {
-                    p.fg_muted
-                }),
-        );
-
-    row()
-        .key("ai-header")
-        .w_full()
-        .h(p.px(32.))
-        .items_center()
-        .gap(p.px(3.))
-        .pl(p.px(10.))
-        .pr(p.px(6.))
-        .fill(p.panel)
-        .border(1.0, p.border_divider)
-        .child(icon(&BOT, p.px(12.)).color(p.accent).a11y_hidden())
-        .children(show_title.then(|| {
-            text("Assistant")
-                .font(TextStyle::new(p.px(12.), 600.))
-                .color(p.fg)
-        }))
-        .child(el().grow(1.0))
-        .child(provider_pill)
-        .child(context_pill)
-        .children((!app.ai.messages.is_empty()).then(|| {
-            icon_action("ai-clear", &TRASH, p)
-                .on_press(|app: &mut CellarApp| app.clear_ai_transcript())
-        }))
-        .child(
-            row()
-                .key("ai-close")
-                .size(p.px(22.), p.px(22.))
-                .center()
-                .radius(p.px(4.))
-                .hover_fill(p.panel_raised)
-                .on_press(|app: &mut CellarApp| {
-                    app.panels.ai_panel_open = false;
-                })
-                .child(icon(&CLOSE, p.px(11.)).color(p.fg_muted).a11y_hidden()),
-        )
-}
-
-fn provider_menu(app: &CellarApp) -> Option<El> {
-    if !app.ai.provider_dropdown_open {
-        return None;
-    }
-    let p = &app.theme.palette;
-    let mut menu = rune::col()
-        .key("ai-provider-menu")
-        .w_full()
-        .gap(p.px(2.))
-        .px(p.px(8.))
-        .py(p.px(6.))
-        .fill(p.panel_muted)
-        .border(1.0, p.border_divider);
-    menu = menu.child(
-        text("Provider")
-            .font(TextStyle::new(p.px(10.), 600.))
-            .color(p.fg_muted),
-    );
-    for provider in [AiProvider::Google, AiProvider::Openai, AiProvider::Deepseek] {
-        let active = app.ai.config.provider == provider;
-        menu = menu.child(
-            row()
-                .key(format!("ai-provider-{}", provider.id()))
-                .h(p.px(24.))
-                .px(p.px(7.))
-                .items_center()
-                .gap(p.px(6.))
-                .radius(p.px(4.))
-                .border(1.0, if active { p.accent } else { p.border })
-                .fill(if active {
-                    p.accent_soft
-                } else {
-                    p.panel_raised
-                })
-                .hover_fill(p.menu_hover)
-                .on_press(move |app: &mut CellarApp| {
-                    app.select_ai_provider(provider);
-                    app.ai.provider_dropdown_open = false;
-                })
-                .child(
-                    text(provider_label(provider))
-                        .font(TextStyle::new(p.px(11.5), 500.))
-                        .color(if active { p.fg } else { p.fg_secondary }),
-                )
-                .child(el().grow(1.0))
-                .child(
-                    text(provider_default_model(provider))
-                        .font(TextStyle::new(p.px(10.), 400.).mono())
-                        .color(p.fg_muted),
-                )
-                .children(active.then(|| {
-                    text("✓")
-                        .font(TextStyle::new(p.px(11.), 600.))
-                        .color(p.accent)
-                })),
-        );
-    }
-    Some(menu)
-}
-
+/// The model picker, opened from the composer's model selector.
 fn model_menu(app: &CellarApp) -> Option<El> {
     if !app.ai.model_dropdown_open {
         return None;
@@ -259,19 +258,30 @@ fn model_menu(app: &CellarApp) -> Option<El> {
         .key("ai-model-menu")
         .w_full()
         .gap(p.px(1.))
-        .padding(p.px(4.))
+        .px(p.px(8.))
+        .py(p.px(6.))
         .fill(p.panel_muted)
-        .border(1.0, p.border_divider);
+        .border_sides([1.0, 0.0, 1.0, 0.0], p.border);
+    menu = menu.child(
+        text(format!(
+            "Models · {}",
+            provider_label(app.ai.config.provider)
+        ))
+        .font(TextStyle::new(p.px(10.), 600.))
+        .color(p.fg_muted),
+    );
     if app.ai.models.is_empty() {
-        menu = menu.child(
-            row().h(p.px(24.)).px(p.px(6.)).items_center().child(
-                text(if app.ai.models_loading {
-                    "Loading models…"
-                } else {
-                    "No models for this provider"
-                })
-                .font(TextStyle::new(p.px(11.), 400.))
-                .color(p.fg_muted),
+        return Some(
+            menu.child(
+                row().h(p.px(24.)).px(p.px(6.)).items_center().child(
+                    text(if app.ai.models_loading {
+                        "Loading models…"
+                    } else {
+                        "No models for this provider"
+                    })
+                    .font(TextStyle::new(p.px(11.), 400.))
+                    .color(p.fg_muted),
+                ),
             ),
         );
     }
@@ -312,37 +322,18 @@ fn model_menu(app: &CellarApp) -> Option<El> {
 // Empty state
 // ---------------------------------------------------------------------------------------------
 
-/// Prompts a fresh drawer offers, so the first message never starts blank.
-const STARTERS: &[(&str, &str)] = &[
-    (
-        "Explain this schema",
-        "Explain the tables and relationships in my schema.",
-    ),
-    ("Write a query", "Write a query for the table I have open."),
-    (
-        "Speed this up",
-        "Why is the statement in my editor slow, and how do I make it faster?",
-    ),
-    (
-        "Add an index",
-        "Which index would speed up the query in my editor?",
-    ),
-];
-
 fn empty_state(app: &CellarApp, p: &CellarPalette) -> El {
     let ready = app.ai.configured && app.ai.config.model_id.is_some();
     let mut body = rune::col()
         .key("ai-empty")
-        .w_full()
         .items_center()
+        .center()
         .gap(p.px(8.))
         .px(p.px(24.))
-        .pt(p.px(28.))
-        .pb(p.px(16.))
         .child(icon(&BOT, p.px(22.)).color(p.accent).a11y_hidden())
         .child(
             text("Ask Cellar AI")
-                .font(TextStyle::new(p.px(14.), 600.))
+                .font(TextStyle::new(p.px(14.), 500.))
                 .color(p.fg_secondary)
                 .align(rune::Align::Center),
         )
@@ -352,68 +343,44 @@ fn empty_state(app: &CellarApp, p: &CellarPalette) -> El {
                  API key; Cellar never proxies.",
             )
             .w(p.px(280.))
-            .font(TextStyle::new(p.px(11.5), 400.))
+            .font(TextStyle::new(p.px(12.), 400.))
             .color(p.fg_muted)
             .align(rune::Align::Center)
             .wrap(),
         );
-    let mut starters = rune::col().w_full().gap(p.px(3.)).pt(p.px(6.));
-    for (title, prompt) in STARTERS {
-        let prompt = (*prompt).to_owned();
-        starters = starters.child(
-            row()
-                .key(format!("ai-starter-{title}"))
-                .w_full()
-                .items_center()
-                .gap(p.px(6.))
-                .px(p.px(8.))
-                .py(p.px(5.))
-                .radius(p.px(5.))
-                .border(1.0, p.border)
-                .fill(p.panel_raised)
-                .hover_fill(p.menu_hover)
-                .on_press(move |app: &mut CellarApp| {
-                    app.ai.composer.replace_text(prompt.clone());
-                    app.ai.composer.set_caret(app.ai.composer.text.len());
-                })
-                .child(icon(&SEND, p.px(10.)).color(p.fg_muted).a11y_hidden())
-                .child(
-                    text(title.to_owned())
-                        .font(TextStyle::new(p.px(11.), 500.))
-                        .color(p.fg_secondary),
-                ),
-        );
-    }
-    body = body.child(starters);
     if ready {
         return body;
     }
-    body.child(
+    body = body.child(
         row()
             .key("ai-configure")
-            .h(p.px(24.))
-            .px(p.px(8.))
+            .h(p.px(26.))
             .center()
             .gap(p.px(4.))
+            .mt(p.px(8.))
             .radius(p.px(5.))
             .border(1.0, p.accent)
-            .fill(p.accent_soft)
-            .hover_fill(p.menu_hover)
+            .fill(p.panel)
+            .hover_fill(p.accent_soft)
             .on_press(|app: &mut CellarApp| {
                 app.open_settings(cellar_app_core::domain::settings_search::SettingsCategory::Ai);
             })
+            .child(icon(&SETTINGS, p.px(11.)).color(p.accent).a11y_hidden())
             .child(
                 text("Configure a provider")
-                    .font(TextStyle::new(p.px(11.), 500.))
+                    .font(TextStyle::new(p.px(11.5), 500.))
                     .color(p.accent),
             ),
-    )
+    );
+    body
 }
 
 // ---------------------------------------------------------------------------------------------
 // Composer
 // ---------------------------------------------------------------------------------------------
 
+/// The composer: one bordered card, with the model and read-only selectors plus
+/// the circular Send on its bottom row.
 fn composer(app: &CellarApp, k: &Kit) -> El {
     let p = &app.theme.palette;
     let streaming = app.ai.streaming;
@@ -425,39 +392,41 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
         "Read-only"
     };
 
-    let boxed = rune::col()
+    let card = rune::col()
         .key("ai-composer-box")
         .w_full()
-        .gap(p.px(4.))
-        .padding(p.px(6.))
-        .radius(p.px(6.))
+        .radius(p.px(10.))
         .border(1.0, p.border_strong)
         .fill(p.inset)
         .child(
-            TextArea::new(&app.ai.composer)
-                .placeholder("Ask Cellar…")
-                .plain()
-                .width(None)
-                .rows(2)
-                .auto_grow(2, 6)
-                .max_height(p.px(140.))
-                .scroll_bar(true)
-                .on_edit(|app: &mut CellarApp| &mut app.ai.composer)
-                .on_key_preview(|app: &mut CellarApp, ev: &rune::KeyEvent, _tx| {
-                    if ev.key == rune::Key::Enter && !ev.mods.shift {
-                        app.send_ai_prompt();
-                        return true;
-                    }
-                    false
-                })
-                .build(k)
-                .key("ai-composer-input"),
+            row().w_full().px(p.px(4.)).pt(p.px(4.)).child(
+                TextArea::new(&app.ai.composer)
+                    .placeholder("Ask about your data, or describe the SQL you need...")
+                    .plain()
+                    .width(None)
+                    .rows(2)
+                    .auto_grow(2, 6)
+                    .max_height(p.px(140.))
+                    .scroll_bar(true)
+                    .on_edit(|app: &mut CellarApp| &mut app.ai.composer)
+                    .on_key_preview(|app: &mut CellarApp, ev: &rune::KeyEvent, _tx| {
+                        if ev.key == rune::Key::Enter && !ev.mods.shift {
+                            app.send_ai_prompt();
+                            return true;
+                        }
+                        false
+                    })
+                    .build(k)
+                    .key("ai-composer-input"),
+            ),
         )
         .child(
             row()
                 .w_full()
                 .items_center()
                 .gap(p.px(2.))
+                .px(p.px(6.))
+                .pb(p.px(6.))
                 .child(
                     row()
                         .key("ai-model")
@@ -466,14 +435,13 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                         .center()
                         .gap(p.px(3.))
                         .radius(p.px(4.))
-                        .hover_fill(p.menu_hover)
+                        .hover_fill(p.panel_raised)
                         .on_press(|app: &mut CellarApp| {
                             app.ai.model_dropdown_open = !app.ai.model_dropdown_open;
-                            app.ai.provider_dropdown_open = false;
                         })
                         .child(
                             text(model_label(app))
-                                .font(TextStyle::new(p.px(10.5), 400.).mono())
+                                .font(TextStyle::new(p.px(10.5), 400.))
                                 .color(p.fg_muted),
                         )
                         .child(
@@ -490,7 +458,7 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                         .center()
                         .gap(p.px(3.))
                         .radius(p.px(4.))
-                        .hover_fill(p.menu_hover)
+                        .hover_fill(p.panel_raised)
                         .on_press(|app: &mut CellarApp| {
                             app.ai.allow_writes = !app.ai.allow_writes;
                             app.persist_ai_config();
@@ -512,24 +480,10 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                 .child(
                     row()
                         .key(if streaming { "ai-stop" } else { "ai-send" })
-                        .size(p.px(24.), p.px(24.))
+                        .size(p.px(26.), p.px(26.))
                         .center()
-                        .radius(p.px(12.))
-                        .fill(if streaming {
-                            p.panel_raised
-                        } else if can_send {
-                            p.accent
-                        } else {
-                            p.panel_raised
-                        })
-                        .border(
-                            1.0,
-                            if streaming || !can_send {
-                                p.border
-                            } else {
-                                p.accent
-                            },
-                        )
+                        .radius(p.px(13.))
+                        .fill(if can_send { p.accent } else { p.panel_raised })
                         .on_press(|app: &mut CellarApp| {
                             if app.ai.streaming {
                                 app.ai.streaming = false;
@@ -539,11 +493,11 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                             }
                         })
                         .child(
-                            icon(if streaming { &STOP } else { &SEND }, p.px(11.)).color(
-                                if streaming {
-                                    p.fg_muted
-                                } else if can_send {
+                            icon(if streaming { &STOP } else { &SEND }, p.px(12.)).color(
+                                if can_send {
                                     p.accent_fg
+                                } else if streaming {
+                                    p.accent
                                 } else {
                                     p.fg_muted
                                 },
@@ -552,47 +506,15 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                 ),
         );
 
-    let mut composer = rune::col()
+    rune::col()
         .key("ai-composer")
         .w_full()
-        .gap(p.px(5.))
         .padding(p.px(8.))
         .fill(p.panel)
-        .child(boxed)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(p.px(6.))
-                .px(p.px(2.))
-                .child(engine_dot(app, p))
-                .child(
-                    text(format!(
-                        "{} · {}",
-                        provider_label(app.ai.config.provider),
-                        model_label(app)
-                    ))
-                    .font(TextStyle::new(p.px(10.), 400.))
-                    .color(p.fg_muted)
-                    .truncate(),
-                )
-                .child(el().grow(1.0))
-                .children((app.panels.ai_panel_width >= 320.0).then(|| keycap("↩ send", false, p)))
-                .children(
-                    (app.panels.ai_panel_width >= 360.0).then(|| keycap("⇧↩ newline", false, p)),
-                ),
-        );
-    if !app.ai.allow_writes {
-        composer = composer.child(
-            text("Read-only: Run is limited to SELECT/WITH/SHOW statements.")
-                .font(TextStyle::new(p.px(9.5), 400.))
-                .color(p.fg_disabled)
-                .wrap(),
-        );
-    }
-    composer
+        .child(card)
         .children(app.ai.error.as_ref().map(|error| {
             row()
+                .key("ai-error")
                 .w_full()
                 .items_center()
                 .gap(p.px(4.))
@@ -608,45 +530,4 @@ fn composer(app: &CellarApp, k: &Kit) -> El {
                         .wrap(),
                 )
         }))
-        .children(app.ai.streaming.then(|| {
-            row()
-                .items_center()
-                .gap(p.px(4.))
-                .px(p.px(2.))
-                .child(
-                    row()
-                        .size(p.px(5.), p.px(5.))
-                        .radius(p.px(3.))
-                        .fill(p.accent),
-                )
-                .child(
-                    text("streaming…")
-                        .font(TextStyle::new(p.px(10.), 400.))
-                        .color(p.accent),
-                )
-        }))
-}
-
-fn engine_dot(app: &CellarApp, p: &CellarPalette) -> El {
-    let engine = app
-        .model
-        .active_tab()
-        .and_then(|tab| match &tab.kind {
-            cellar_app_core::model::TabKind::Table { target, .. } => {
-                Some(target.connection_id.clone())
-            }
-            cellar_app_core::model::TabKind::Query { target, .. } => {
-                Some(target.connection_id.clone())
-            }
-            cellar_app_core::model::TabKind::ErDiagram { target, .. } => {
-                Some(target.connection_id.clone())
-            }
-            cellar_app_core::model::TabKind::SchemaCompare { .. } => None,
-        })
-        .and_then(|connection_id| app.connection(&connection_id))
-        .map(|config| config.engine);
-    row()
-        .size(p.px(6.), p.px(6.))
-        .radius(p.px(3.))
-        .fill(engine.and_then(engine_color).unwrap_or(p.fg_muted))
 }

@@ -7,9 +7,9 @@
 use cellar_app_core::domain::bottom_panel_helpers::{format_duration, format_history_time};
 use rune::{El, TextStyle, el, icon, row, text};
 
-use super::bottom_panel_views::empty_state;
+use super::bottom_panel_views::bottom_empty;
 use super::{action_tx, open_sql_in_query, pill};
-use crate::assets::{COPY, EDIT, HISTORY, SEARCH};
+use crate::assets::{COPY, EDIT, SEARCH};
 use crate::state::CellarApp;
 use crate::widgets;
 
@@ -79,7 +79,7 @@ pub(super) fn history_body(app: &CellarApp) -> El {
             .key("history-body")
             .w_full()
             .child(strip)
-            .child(empty_state(&HISTORY, "History unavailable", error, p, k));
+            .child(bottom_empty("History unavailable", error, p));
     }
     let search = app.bottom.history_filter.text.to_ascii_lowercase();
     let entries = app
@@ -98,8 +98,7 @@ pub(super) fn history_body(app: &CellarApp) -> El {
             .key("history-body")
             .w_full()
             .child(strip)
-            .child(empty_state(
-                &HISTORY,
+            .child(bottom_empty(
                 if search.is_empty() {
                     "No history yet"
                 } else {
@@ -107,7 +106,6 @@ pub(super) fn history_body(app: &CellarApp) -> El {
                 },
                 "Every executed statement lands here, with its duration and outcome.",
                 p,
-                k,
             ));
     }
     let mut list = rune::col().key("history-list").w_full();

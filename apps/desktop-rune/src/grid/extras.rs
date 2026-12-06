@@ -45,6 +45,15 @@ pub struct GridExtras {
     pub resizing: Option<(String, f32)>,
     /// Whether the footer's export menu is open.
     pub export_menu_open: bool,
+    /// The widths the loaded page fits at, cached against the page it measured.
+    pub auto_widths: Option<AutoWidths>,
+}
+
+/// Content-fitted column widths and the page they were measured from.
+#[derive(Clone, Debug)]
+pub struct AutoWidths {
+    pub signature: u64,
+    pub widths: Vec<f32>,
 }
 
 impl GridExtras {

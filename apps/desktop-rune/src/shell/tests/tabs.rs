@@ -43,6 +43,30 @@ fn tabs_switch_on_click_and_close_from_their_button() {
 }
 
 #[test]
+fn inactive_tabs_reveal_their_close_button_only_on_hover() {
+    let mut runtime = runtime(app_with_two_tabs());
+    let opacity = |runtime: &Runtime<CellarApp>, key: &str| {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no element keyed {key:?}"))
+            .opacity
+    };
+    assert_eq!(opacity(&runtime, "tab-2-close"), 1.0, "active tab shows ×");
+    assert_eq!(opacity(&runtime, "tab-1-close"), 0.0, "idle tab hides ×");
+
+    let [x, y, w, h] = rect(&runtime, "tab-1");
+    runtime.pointer_move(x + w / 2.0, y + h / 2.0);
+    runtime.frame(0.0);
+    assert_eq!(
+        opacity(&runtime, "tab-1-close"),
+        1.0,
+        "hovering the tab reveals ×"
+    );
+}
+
+#[test]
 fn tab_plus_opens_a_query_editor() {
     let mut runtime = runtime(connected_app());
     let before = runtime.state.model.tabs().len();
@@ -220,12 +244,7 @@ fn tab_strip_separates_tabs_and_buttons_from_the_strip() {
         assert!((tab[3] - p.tab_height).abs() < 0.5, "{key} fills the strip");
     }
     // The right-hand controls stay inside the strip and are hit-testable.
-    for key in [
-        "split-horizontal",
-        "split-vertical",
-        "reopen-closed-tab",
-        "tab-menu",
-    ] {
+    for key in ["split-horizontal", "split-vertical", "reopen-closed-tab"] {
         let button = rect(&runtime, key);
         assert!(
             button[2] >= p.px(22.) - 0.5,
@@ -241,7 +260,7 @@ fn tab_strip_separates_tabs_and_buttons_from_the_strip() {
 }
 
 #[test]
-fn status_bar_counts_tabs_in_the_singular_and_plural() {
+fn status_bar_leaves_the_tab_count_to_the_strip() {
     let mut app = connected_app();
     app.model.open_table(TableTarget {
         connection_id: "conn".into(),
@@ -249,10 +268,16 @@ fn status_bar_counts_tabs_in_the_singular_and_plural() {
         schema: "public".into(),
         table: "users".into(),
     });
-    let single = runtime(app);
-    assert!(has_text(&single, "1 tab"), "{:?}", texts(&single));
-    assert!(!has_text(&single, "1 tabs"));
+    // GPUI's status bar carries metrics and encoding only: no tab census, and no
+    // success tick ahead of the row count.
+    let single = texts(&runtime(app));
+    for absent in ["1 tab", "1 tabs", "✓"] {
+        assert!(
+            !single.iter().any(|text| text == absent),
+            "{absent:?} in {single:?}"
+        );
+    }
 
     let pair = runtime(app_with_two_tabs());
-    assert!(has_text(&pair, "2 tabs"));
+    assert!(!has_text(&pair, "2 tabs"), "{:?}", texts(&pair));
 }

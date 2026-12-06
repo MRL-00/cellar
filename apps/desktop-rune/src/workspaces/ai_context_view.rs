@@ -11,6 +11,16 @@ use rune::{El, TextStyle, el, row, text};
 use super::pill;
 use crate::state::CellarApp;
 
+/// One chip of the context strip: the kind (`schema`, `table`, `query`) and
+/// the value the model would see.
+pub(super) type AiContextChip = (String, String);
+
+/// The chips the strip under the AI header shows, exactly as a send assembles
+/// them, falling back to the preview kept from the last send.
+pub(super) fn context_chips(app: &CellarApp) -> Vec<AiContextChip> {
+    context_snapshot(app).chips
+}
+
 /// The inspectable schema context: the exact tables and columns sent.
 pub(super) fn context_inspector(app: &CellarApp) -> Option<El> {
     if !app.ai.show_context_popover {
@@ -56,9 +66,9 @@ pub(super) fn context_inspector(app: &CellarApp) -> Option<El> {
                 .wrap(),
         );
     }
-    for chip in &snapshot.chips {
+    for (kind, value) in &snapshot.chips {
         panel = panel.child(
-            text(chip.clone())
+            text(format!("{kind}: {value}"))
                 .font(TextStyle::new(p.px(10.), 400.).mono())
                 .color(p.fg_tertiary),
         );
@@ -118,7 +128,7 @@ pub(super) struct AiTableContext {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct AiContextSnapshot {
     pub tables: Vec<AiTableContext>,
-    pub chips: Vec<String>,
+    pub chips: Vec<AiContextChip>,
 }
 
 /// The context for the active tab, computed exactly as a send would assemble it.
@@ -135,17 +145,30 @@ pub(super) fn context_snapshot(app: &CellarApp) -> AiContextSnapshot {
     let mut tables = parse_context(&context);
     let mut chips = chips
         .iter()
-        .map(|chip| format!("{}: {}", chip.kind, chip.value))
+        .map(|chip| (chip.kind.to_owned(), chip.value.clone()))
         .collect::<Vec<_>>();
     if tables.is_empty() {
         tables = parse_context(&app.ai.context_preview);
     }
     if chips.is_empty() {
-        chips = app.ai.context_chips.clone();
+        chips = app
+            .ai
+            .context_chips
+            .iter()
+            .map(|chip| split_chip(chip))
+            .collect();
     }
     AiContextSnapshot {
         tables: tables.into_iter().take(12).collect(),
         chips,
+    }
+}
+
+/// Split a persisted `kind: value` preview chip back into its two halves.
+fn split_chip(chip: &str) -> AiContextChip {
+    match chip.split_once(':') {
+        Some((kind, value)) => (kind.trim().to_owned(), value.trim().to_owned()),
+        None => ("context".to_owned(), chip.trim().to_owned()),
     }
 }
 
@@ -232,17 +255,8 @@ pub(super) fn provider_label(provider: AiProvider) -> &'static str {
     }
 }
 
-/// The model the provider runs when the user has not picked one yet.
-pub(super) fn provider_default_model(provider: AiProvider) -> &'static str {
-    match provider {
-        AiProvider::Google => "gemini-2.5-pro",
-        AiProvider::Openai => "gpt-5.6",
-        AiProvider::Deepseek => "deepseek-chat",
-    }
-}
-
-/// The readable model pill label: the selected model's label, its id, the first
-/// listed model, or the provider's default — never a bare "no model".
+/// The model the composer shows: the selected model's label, its id, or the
+/// assistant's own `No model` until one is picked.
 pub(super) fn model_label(app: &CellarApp) -> String {
     let selected = app
         .ai
@@ -251,16 +265,13 @@ pub(super) fn model_label(app: &CellarApp) -> String {
         .as_deref()
         .map(str::trim)
         .filter(|model| !model.is_empty());
-    if let Some(model) = selected {
-        if let Some(listed) = app.ai.models.iter().find(|listed| listed.id == model) {
-            return listed.label.clone();
-        }
-        return model.to_owned();
-    }
-    if let Some(listed) = app.ai.models.first() {
+    let Some(model) = selected else {
+        return "No model".to_owned();
+    };
+    if let Some(listed) = app.ai.models.iter().find(|listed| listed.id == model) {
         return listed.label.clone();
     }
-    provider_default_model(app.ai.config.provider).to_owned()
+    model.to_owned()
 }
 
 #[cfg(test)]
