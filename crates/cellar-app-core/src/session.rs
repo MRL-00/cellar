@@ -37,6 +37,8 @@ pub enum BottomPanelTab {
     Plan,
     History,
     Notices,
+    Structure,
+    FindUsages,
 }
 
 impl BottomPanelTab {
@@ -44,9 +46,24 @@ impl BottomPanelTab {
         match self {
             Self::Results => "Results",
             Self::Messages => "Messages",
-            Self::Plan => "Plan",
+            Self::Plan => "Execution Plan",
             Self::History => "History",
             Self::Notices => "Notices",
+            Self::Structure => "Structure",
+            Self::FindUsages => "Find Usages",
+        }
+    }
+
+    /// Stable id for Rune element keys.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Results => "results",
+            Self::Messages => "messages",
+            Self::Plan => "plan",
+            Self::History => "history",
+            Self::Notices => "notices",
+            Self::Structure => "structure",
+            Self::FindUsages => "find-usages",
         }
     }
 }

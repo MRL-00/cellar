@@ -1,0 +1,421 @@
+//! Workspace settings: general, appearance, editor, grid, and keymap.
+
+use super::settings_sections::{
+    ACCENTS, MONO_FONTS, SANS_FONTS, readonly, section_block, separator, setting_row,
+};
+use super::*;
+use cellar_app_core::preferences::{Density, Theme};
+
+// ---------------------------------------------------------------------------------------------
+// Workspace
+// ---------------------------------------------------------------------------------------------
+
+pub(super) fn general(p: &CellarPalette) -> El {
+    col()
+        .w_full()
+        .gap(p.px(8.))
+        .child(section_block(
+            "General",
+            vec![
+                setting_row(
+                    "Startup",
+                    Some("restore the last session"),
+                    readonly("Restore last session", p),
+                    p,
+                ),
+                setting_row("Default schema search path", None, readonly("public", p), p),
+                setting_row(
+                    "Confirm before quitting",
+                    Some("sessions are saved on quit"),
+                    readonly("On", p),
+                    p,
+                ),
+            ],
+            p,
+        ))
+        .child(separator(p))
+        .child(section_block(
+            "Updates",
+            vec![
+                setting_row("Channel", None, readonly("stable", p), p),
+                setting_row(
+                    "Auto-install on quit",
+                    Some("install a downloaded build without a restart prompt"),
+                    readonly("Off", p),
+                    p,
+                ),
+            ],
+            p,
+        ))
+}
+
+pub(super) fn appearance(app: &CellarApp, p: &CellarPalette, k: &rune_kit::Kit) -> El {
+    let theme = match app.preferences.theme {
+        Theme::System => "system",
+        Theme::Dark => "dark",
+        Theme::Light => "light",
+    };
+    let density_index = match app.preferences.density {
+        Density::Compact => 0,
+        Density::Comfortable => 1,
+    };
+    let sans_index = SANS_FONTS
+        .iter()
+        .position(|font| *font == app.preferences.interface_font)
+        .unwrap_or(1);
+    let mono_index = MONO_FONTS
+        .iter()
+        .position(|font| *font == app.preferences.mono_font)
+        .unwrap_or(0);
+
+    let mut swatches = row()
+        .w_full()
+        .flex_wrap()
+        .gap(p.px(6.))
+        .key("settings-accents");
+    for (hex, name) in ACCENTS {
+        let active = app.preferences.accent.eq_ignore_ascii_case(hex);
+        swatches = swatches.child(
+            ui::swatch(format!("settings-accent-{name}"), hex, active, p).on_press(
+                move |app: &mut CellarApp| {
+                    app.preferences.accent = hex.to_owned();
+                    app.refresh_theme();
+                },
+            ),
+        );
+    }
+    swatches = swatches.child(
+        text(app.preferences.accent.clone())
+            .font(TextStyle::new(p.px(11.5), 400.).mono())
+            .color(p.fg_muted),
+    );
+
+    let mut size_row = row().items_center().gap(p.px(8.)).child(
+        rune_kit::Slider::new("settings-font-size", app.preferences.font_size_px)
+            .range(10.0..=22.0)
+            .step(0.5)
+            .label("Font size")
+            .hide_label()
+            .width(p.px(220.))
+            .on_change(|app: &mut CellarApp, value, _committed| {
+                app.preferences.font_size_px = value.clamp(10.0, 22.0);
+                app.refresh_theme();
+            })
+            .build(k),
+    );
+    if let Some(settings) = app.modals.settings.as_ref() {
+        size_row = size_row.child(
+            row().w(p.px(72.)).child(ui::field_box(
+                ui::input(&settings.font_size, "13.5", true, p)
+                    .on_change(|app: &mut CellarApp, _| {
+                        let raw = app
+                            .modals
+                            .settings
+                            .as_ref()
+                            .map(|settings| settings.font_size.text.clone())
+                            .unwrap_or_default();
+                        if let Some(px) = cellar_app_core::preferences::parse_font_size(&raw) {
+                            app.preferences.font_size_px = px;
+                            app.refresh_theme();
+                        }
+                    })
+                    .build(k)
+                    .key("settings-font-size-input")
+                    .grow(1.0),
+                p,
+            )),
+        );
+    }
+    size_row = size_row.child(ui::hint("10–22 px", p));
+
+    col()
+        .w_full()
+        .gap(p.px(8.))
+        .child(section_block(
+            "Theme",
+            vec![
+                setting_row(
+                    "Theme",
+                    None,
+                    ui::segments(
+                        "settings-theme",
+                        &[("system", "system"), ("dark", "dark"), ("light", "light")],
+                        theme,
+                        p,
+                        |app, value| {
+                            app.preferences.theme = match value {
+                                "light" => Theme::Light,
+                                "system" => Theme::System,
+                                _ => Theme::Dark,
+                            };
+                            app.refresh_theme();
+                        },
+                    ),
+                    p,
+                ),
+                setting_row("Accent", None, swatches, p),
+                setting_row(
+                    "Density",
+                    None,
+                    ui::segments(
+                        "settings-density",
+                        &[("compact", "compact"), ("comfortable", "comfortable")],
+                        if density_index == 0 {
+                            "compact"
+                        } else {
+                            "comfortable"
+                        },
+                        p,
+                        |app, value| {
+                            app.preferences.density = if value == "comfortable" {
+                                Density::Comfortable
+                            } else {
+                                Density::Compact
+                            };
+                            app.refresh_theme();
+                        },
+                    ),
+                    p,
+                ),
+            ],
+            p,
+        ))
+        .child(separator(p))
+        .child(section_block(
+            "Type",
+            vec![
+                setting_row(
+                    "Interface font",
+                    None,
+                    cycler(
+                        "settings-ui-font",
+                        sans_index,
+                        &SANS_FONTS,
+                        p,
+                        |app, index| {
+                            if let Some(font) = SANS_FONTS.get(index) {
+                                app.preferences.interface_font = (*font).to_owned();
+                                app.refresh_theme();
+                            }
+                        },
+                    ),
+                    p,
+                ),
+                setting_row(
+                    "Editor / mono font",
+                    None,
+                    cycler(
+                        "settings-mono-font",
+                        mono_index,
+                        &MONO_FONTS,
+                        p,
+                        |app, index| {
+                            if let Some(font) = MONO_FONTS.get(index) {
+                                app.preferences.mono_font = (*font).to_owned();
+                                app.refresh_theme();
+                            }
+                        },
+                    ),
+                    p,
+                ),
+                setting_row("Font size", Some("UI scale follows this"), size_row, p),
+                setting_row(
+                    "Window",
+                    None,
+                    readonly("Native controls · traffic lights", p),
+                    p,
+                ),
+            ],
+            p,
+        ))
+}
+
+pub(super) fn editor(app: &CellarApp, p: &CellarPalette, _k: &rune_kit::Kit) -> El {
+    let editor = &app.preferences.editor;
+    col()
+        .w_full()
+        .gap(p.px(8.))
+        .child(section_block(
+            "SQL editor",
+            vec![
+                setting_row(
+                    "Tab size",
+                    None,
+                    ui::segments(
+                        "settings-tab-size",
+                        &[("2", "2"), ("4", "4"), ("8", "8")],
+                        match editor.tab_size {
+                            2 => "2",
+                            8 => "8",
+                            _ => "4",
+                        },
+                        p,
+                        |app, value| {
+                            app.preferences.editor.tab_size = value.parse().unwrap_or(4);
+                        },
+                    ),
+                    p,
+                ),
+                setting_row(
+                    "Soft wrap",
+                    Some("wrap long lines in the editor"),
+                    ui::toggle("settings-soft-wrap", editor.soft_wrap, p).on_press(
+                        |app: &mut CellarApp| {
+                            let next = !app.preferences.editor.soft_wrap;
+                            app.preferences.editor.soft_wrap = next;
+                            if let Some(id) = app.active_tab_id()
+                                && let Some(editor) = app.query_editors.get_mut(&id.to_string())
+                            {
+                                editor.wrap = next;
+                            }
+                        },
+                    ),
+                    p,
+                ),
+                setting_row(
+                    "Show line numbers",
+                    Some("gutter"),
+                    ui::toggle("settings-line-numbers", editor.line_numbers, p).on_press(
+                        |app: &mut CellarApp| {
+                            let next = !app.preferences.editor.line_numbers;
+                            app.preferences.editor.line_numbers = next;
+                            if let Some(id) = app.active_tab_id()
+                                && let Some(editor) = app.query_editors.get_mut(&id.to_string())
+                            {
+                                editor.line_numbers = next;
+                            }
+                        },
+                    ),
+                    p,
+                ),
+                setting_row(
+                    "Bracket matching",
+                    None,
+                    ui::toggle("settings-brackets", editor.bracket_matching, p).on_press(
+                        |app: &mut CellarApp| {
+                            app.preferences.editor.bracket_matching =
+                                !app.preferences.editor.bracket_matching;
+                        },
+                    ),
+                    p,
+                ),
+            ],
+            p,
+        ))
+        .child(separator(p))
+        .child(section_block(
+            "Execution",
+            vec![
+                setting_row(
+                    "Statement at cursor runs",
+                    None,
+                    readonly("current statement, else the selection", p),
+                    p,
+                ),
+                setting_row("Indent with", None, readonly("Spaces", p), p),
+                setting_row("Keyword case", None, readonly("Preserve", p), p),
+            ],
+            p,
+        ))
+        .child(separator(p))
+        .child(ui::hint(
+            "Formatting, keyword case, and auto-format-on-save have no preference field yet; \
+             the values above are what this build does. Tab size applies to new tabs.",
+            p,
+        ))
+}
+
+pub(super) fn grid(app: &CellarApp, p: &CellarPalette, _k: &rune_kit::Kit) -> El {
+    let grid = &app.preferences.grid;
+    let null_index = match grid.null_display.as_str() {
+        "∅" => 1,
+        "(empty)" => 2,
+        _ => 0,
+    };
+    col().w_full().gap(p.px(8.)).child(section_block(
+        "Data grid",
+        vec![
+            setting_row(
+                "NULL display",
+                Some("how an empty value is drawn"),
+                cycler(
+                    "settings-null-display",
+                    null_index,
+                    &["NULL", "∅", "(empty)"],
+                    p,
+                    |app, index| {
+                        app.preferences.grid.null_display = match index {
+                            1 => "∅".to_owned(),
+                            2 => "(empty)".to_owned(),
+                            _ => "NULL".to_owned(),
+                        };
+                    },
+                ),
+                p,
+            ),
+            setting_row(
+                "Stripe alternating rows",
+                None,
+                ui::toggle("settings-stripe-rows", grid.stripe_rows, p).on_press(
+                    |app: &mut CellarApp| {
+                        app.preferences.grid.stripe_rows = !app.preferences.grid.stripe_rows;
+                    },
+                ),
+                p,
+            ),
+            setting_row(
+                "Remember table sort",
+                None,
+                ui::toggle("settings-remember-sort", grid.remember_table_sort, p).on_press(
+                    |app: &mut CellarApp| {
+                        app.preferences.grid.remember_table_sort =
+                            !app.preferences.grid.remember_table_sort;
+                    },
+                ),
+                p,
+            ),
+            setting_row(
+                "Row height",
+                None,
+                readonly(
+                    if app.preferences.density == Density::Compact {
+                        "25 px (compact)"
+                    } else {
+                        "28 px (comfortable)"
+                    },
+                    p,
+                ),
+                p,
+            ),
+            setting_row(
+                "Page size",
+                None,
+                readonly("bounded pages, no preference yet", p),
+                p,
+            ),
+        ],
+        p,
+    ))
+}
+
+pub(super) fn keymap(p: &CellarPalette) -> El {
+    col()
+        .w_full()
+        .gap(p.px(8.))
+        .child(section_block(
+            "Keymap",
+            vec![
+                setting_row("Preset", None, readonly("Cellar", p), p),
+                setting_row("Command palette", None, ui::keycaps(&["⌘", "K"], p), p),
+                setting_row("Run statement", None, ui::keycaps(&["⌘", "⏎"], p), p),
+                setting_row("Review changes", None, ui::keycaps(&["⌘", "S"], p), p),
+                setting_row("Edit cell", None, ui::keycaps(&["⏎"], p), p),
+            ],
+            p,
+        ))
+        .child(ui::hint(
+            "Rebinding keys is not editable yet; the shortcuts listed are the ones this build \
+             installs.",
+            p,
+        ))
+}
