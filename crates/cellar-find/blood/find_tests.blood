@@ -1,0 +1,33 @@
+namespace cellar_find
+
+fn contains_slowly(cell: [u8], needle: [u8]) -> bool {
+    let at: u64 = 0
+    while at + needle.len() <= cell.len() {
+        if cell[at..at + needle.len()] == needle { return true }
+        at += 1
+    }
+    false
+}
+
+test "finds the same cells as a byte-by-byte search" (seed: u64, mut random: std.Tape) {
+    let text = std.bytes.Bytes.new()
+    let ends: Vec<u32> = []
+    let needle = std.bytes.Bytes.new()
+    for _ in 0..1 + random.pick(4) { needle.push_byte(97 + random.pick(2).to_u8()) }
+    let expected: Vec<u32> = []
+    let cells = 1 + random.pick(40)
+    for index in 0..cells {
+        let start = text.len()
+        for _ in 0..random.pick(90) { text.push_byte(97 + random.pick(3).to_u8()) }
+        if contains_slowly(text.view_of()[start..text.len()], needle.view_of()) {
+            expected.push(index.to_u32())
+        }
+        text.push_byte(255)
+        ends.push(text.len().to_u32())
+    }
+    let out: Vec<u32> = []
+    for _ in 0..cells { out.push(0) }
+    let found = find_cells(text.view_of(), ends.view_of(), needle.view_of(), random.pick(needle.len()), random.pick(needle.len()), mut out.items.slice_mut(0, cells))
+    assert found == expected.len()
+    for index in 0..found { assert out[index] == expected[index] }
+}

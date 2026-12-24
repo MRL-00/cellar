@@ -125,6 +125,22 @@ pub fn accent(alpha: f32) -> Rgba {
     }
 }
 
+/// Amber at `alpha`, for find matches.
+pub fn warn(alpha: f32) -> Rgba {
+    Rgba {
+        a: alpha,
+        ..WARN.rgba()
+    }
+}
+
+/// Foreground wash for the row or control under the pointer.
+pub fn row_hover() -> Rgba {
+    Rgba {
+        a: 0.04,
+        ..FG.rgba()
+    }
+}
+
 /// Overrides gpui-component colours that sit too close to Cellar's panels:
 /// text selection follows the accent, and the component "accent" (menu hover
 /// and inline code background) becomes a visible foreground wash.

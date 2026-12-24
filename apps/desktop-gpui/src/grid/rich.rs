@@ -1,4 +1,8 @@
-use std::sync::Arc;
+use std::{
+    fmt::Write as _,
+    ops::Range,
+    sync::{Arc, Weak},
+};
 
 use cellar_core::{query::QueryResult, value::CellValue};
 use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, SharedString};
@@ -6,12 +10,12 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     popover::Popover,
     scroll::ScrollableElement,
-    IconName,
+    Icon,
 };
 
 use super::json::{highlight_json, JsonLayout, JsonPalette};
 use crate::theme::{
-    ACCENT, BORDER, BORDER_DIVIDER, FG, FG_MUTED, FG_SECONDARY, INSET, PANEL, PANEL_RAISED,
+    BORDER, BORDER_DIVIDER, FG, FG_MUTED, FG_SECONDARY, INSET, PANEL, PANEL_RAISED,
 };
 
 #[derive(Clone)]
@@ -29,134 +33,135 @@ enum ExpandedValue {
     Geometry(String),
 }
 
-pub(super) fn rich_cell_content(
+/// Values that show a summary in the grid and expand into a viewer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RichKind {
+    Json,
+    Bytes,
+    Array,
+    Geometry,
+}
+
+pub(super) fn kind(value: &CellValue, data_type: &str) -> Option<RichKind> {
+    match value {
+        CellValue::Json(_) => Some(RichKind::Json),
+        CellValue::Bytes(_) => Some(RichKind::Bytes),
+        CellValue::Text(_) if is_array_type(data_type) => Some(RichKind::Array),
+        CellValue::Text(_) if is_geometry_type(data_type) => Some(RichKind::Geometry),
+        _ => None,
+    }
+}
+
+/// Writes the one-line form of a byte string or geometry, and returns the part
+/// of it to set apart by color.
+pub(super) fn write_summary(out: &mut String, value: &CellValue, kind: RichKind) -> Range<usize> {
+    match (kind, value) {
+        (RichKind::Bytes, CellValue::Bytes(bytes)) => {
+            out.push_str("\\x");
+            for byte in bytes.iter().take(8) {
+                let _ = write!(out, "{byte:02x}");
+            }
+            out.push_str(if bytes.len() > 8 { "… " } else { " " });
+            let start = out.len();
+            out.push_str(&format_byte_size(bytes.len()));
+            start..out.len()
+        }
+        (RichKind::Geometry, CellValue::Text(text)) => {
+            out.push_str("◈ ");
+            let mark = 0..out.len();
+            out.push_str(&geometry_label(text));
+            mark
+        }
+        _ => 0..0,
+    }
+}
+
+/// Array items as chips, laid over the painted row.
+pub(super) fn array_chips(value: &CellValue) -> Option<AnyElement> {
+    match value {
+        CellValue::Text(text) => Some(array_inline(&parse_pg_array(text), text)),
+        _ => None,
+    }
+}
+
+/// The button that opens the full value. Only the pointed-at and selected cells
+/// have one, so it can stay an element with its own popover.
+pub(super) fn expand_button(
     result: &Arc<QueryResult>,
     row: usize,
     column_index: usize,
-    selected: bool,
-    fallback: String,
     json_palette: JsonPalette,
-) -> AnyElement {
-    let column = result.columns.get(column_index);
-    let data_type = column
-        .map(|column| column.data_type.to_ascii_lowercase())
-        .unwrap_or_default();
-    let title = column
-        .map(|column| format!("{} · {}", column.name, column.data_type))
-        .unwrap_or_default();
-    let value = result
-        .rows
-        .get(row)
-        .and_then(|cells| cells.get(column_index));
-    let (inline, raw, expanded) = match value {
-        Some(CellValue::Json(value)) => (
-            div()
-                .truncate()
-                .child(
-                    highlight_json(value, JsonLayout::Inline, INLINE_JSON_LIMIT)
-                        .styled(json_palette),
-                )
-                .into_any_element(),
-            // Copy text is serialized on click, not on every grid paint.
+) -> Option<AnyElement> {
+    let column = result.columns.get(column_index)?;
+    let value = result.rows.get(row)?.get(column_index)?;
+    let title = format!("{} · {}", column.name, column.data_type);
+    let kind = kind(value, &column.data_type)?;
+    let result = Arc::downgrade(result);
+    let popover_id = SharedString::from(format!("rich-cell:{row}:{column_index}"));
+    let button_id = SharedString::from(format!("rich-cell-expand:{row}:{column_index}"));
+    Some(
+        Popover::new(popover_id)
+            .appearance(false)
+            .trigger(
+                Button::new(button_id)
+                    .icon(Icon::empty().path("icons/expand.svg"))
+                    .tooltip("Expand cell")
+                    .compact()
+                    .ghost()
+                    .size(px(15.))
+                    .on_click(|_, _, cx| cx.stop_propagation()),
+            )
+            // Built only while open, from a weak handle: holding the rows here
+            // would make the next edit copy all of them.
+            .content(move |_, _, _| {
+                div().children(viewer(
+                    &result,
+                    row,
+                    column_index,
+                    &title,
+                    kind,
+                    json_palette,
+                ))
+            })
+            .into_any_element(),
+    )
+}
+
+fn viewer(
+    result: &Weak<QueryResult>,
+    row: usize,
+    column_index: usize,
+    title: &str,
+    kind: RichKind,
+    json_palette: JsonPalette,
+) -> Option<impl IntoElement> {
+    let result = result.upgrade()?;
+    let value = result.rows.get(row)?.get(column_index)?;
+    let (raw, expanded) = match (kind, value) {
+        (RichKind::Json, CellValue::Json(_)) => (
             String::new(),
             ExpandedValue::Json {
-                result: Arc::clone(result),
+                result: Arc::clone(&result),
                 row,
                 column: column_index,
             },
         ),
-        Some(CellValue::Bytes(bytes)) => {
-            let head = bytes
-                .iter()
-                .take(8)
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
-            let raw = format!(
-                "\\x{}",
-                bytes
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-            );
-            (
-                div()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .font_family(crate::theme::mono_font())
-                    .child(format!(
-                        "\\x{head}{}",
-                        if bytes.len() > 8 { "…" } else { "" }
-                    ))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(11.))
-                            .text_color(FG_MUTED)
-                            .child(format_byte_size(bytes.len())),
-                    )
-                    .into_any_element(),
-                raw,
-                ExpandedValue::Bytes(bytes.clone()),
-            )
+        (RichKind::Bytes, CellValue::Bytes(bytes)) => {
+            let mut raw = String::from("\\x");
+            for byte in bytes {
+                let _ = write!(raw, "{byte:02x}");
+            }
+            (raw, ExpandedValue::Bytes(bytes.clone()))
         }
-        Some(CellValue::Text(text)) if is_array_type(&data_type) => {
-            let values = parse_pg_array(text);
-            let inline = array_inline(&values, text);
-            (inline, text.clone(), ExpandedValue::Array(values))
+        (RichKind::Array, CellValue::Text(text)) => {
+            (text.clone(), ExpandedValue::Array(parse_pg_array(text)))
         }
-        Some(CellValue::Text(text)) if is_geometry_type(&data_type) => (
-            div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .child(div().text_color(ACCENT).child("◈"))
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(FG_SECONDARY)
-                        .child(geometry_label(text)),
-                )
-                .into_any_element(),
-            text.clone(),
-            ExpandedValue::Geometry(text.clone()),
-        ),
-        _ => return div().truncate().child(fallback).into_any_element(),
+        (_, CellValue::Text(text)) => (text.clone(), ExpandedValue::Geometry(text.clone())),
+        _ => return None,
     };
-
-    let popover_id = SharedString::from(format!("rich-cell:{row}:{column_index}"));
-    let button_id = SharedString::from(format!("rich-cell-expand:{row}:{column_index}"));
-    div()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .child(div().min_w_0().truncate().child(inline))
-        .child(
-            Popover::new(popover_id)
-                .appearance(false)
-                .trigger(
-                    Button::new(button_id)
-                        .icon(IconName::Maximize)
-                        .tooltip("Expand cell")
-                        .compact()
-                        .ghost()
-                        .size(px(15.))
-                        .opacity(if selected { 1. } else { 0. })
-                        .group_hover("grid-cell", |style| style.opacity(1.))
-                        .on_click(|_, _, cx| cx.stop_propagation()),
-                )
-                .content(move |_, _, _| {
-                    rich_popover(title.clone(), raw.clone(), expanded.clone(), json_palette)
-                }),
-        )
-        .into_any_element()
+    Some(rich_popover(title.to_owned(), raw, expanded, json_palette))
 }
 
-/// Grid cells clip at `MAX_COLUMN_WIDTH`, so a few hundred bytes always fills
-/// the visible width without laying out whole documents per row.
-const INLINE_JSON_LIMIT: usize = 512;
 /// Upper bound for the expanded viewer; Copy still yields the full value.
 const EXPANDED_JSON_LIMIT: usize = 64 * 1024;
 
@@ -354,9 +359,14 @@ fn chip(value: String) -> impl IntoElement {
 }
 
 fn is_array_type(data_type: &str) -> bool {
-    data_type.ends_with("[]")
-        || data_type.ends_with(" array")
-        || data_type.starts_with('_') && data_type.len() > 1
+    let ends_with = |suffix: &str| {
+        data_type
+            .len()
+            .checked_sub(suffix.len())
+            .and_then(|start| data_type.get(start..))
+            .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+    };
+    ends_with("[]") || ends_with(" array") || data_type.starts_with('_') && data_type.len() > 1
 }
 
 fn parse_pg_array(literal: &str) -> Vec<String> {
@@ -438,7 +448,11 @@ fn hex_dump(bytes: &[u8]) -> Vec<String> {
 }
 
 fn is_geometry_type(data_type: &str) -> bool {
-    data_type.starts_with("geometry") || data_type.starts_with("geography")
+    ["geometry", "geography"].iter().any(|kind| {
+        data_type
+            .get(..kind.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(kind))
+    })
 }
 
 fn geometry_label(value: &str) -> String {

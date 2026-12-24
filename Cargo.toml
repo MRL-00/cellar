@@ -15,6 +15,7 @@ members = [
     "crates/cellar-drivers/sqlserver",
     "crates/cellar-sql",
     "crates/cellar-diff",
+    "crates/cellar-find",
     "crates/cellar-schema-diff",
     "crates/cellar-secrets",
     "crates/cellar-ssh",
@@ -39,6 +40,6 @@ serde_json = "1"
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 3
 panic = "abort"
 strip = true

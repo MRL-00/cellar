@@ -1,15 +1,20 @@
+mod cell_editor;
 mod context_menu;
 mod date_picker;
 mod editing;
 mod export;
+mod find;
 mod foreign_key;
 mod foreign_key_editing;
 mod json;
 mod keyboard;
 mod layout;
+mod paint;
+mod pointer;
 mod rich;
 mod row;
 mod selection;
+mod text;
 mod view;
 mod wheel;
 mod widths;
@@ -17,7 +22,7 @@ mod widths;
 pub use layout::{GridLayout, PortableGridLayout};
 pub use row::column_type_icon;
 
-use std::{collections::BTreeSet, ops::Range, sync::Arc};
+use std::{collections::BTreeSet, ops::Range, rc::Rc, sync::Arc};
 
 use cellar_core::{
     driver::Engine,
@@ -28,17 +33,15 @@ use cellar_core::{
     schema::Table,
 };
 use cellar_diff::TableChangeRequest;
-use chrono::Datelike as _;
 use gpui::{
-    point, prelude::*, px, Context, Entity, EventEmitter, FocusHandle, Focusable, ScrollHandle,
-    ScrollStrategy, UniformListScrollHandle, Window,
+    point, px, Context, Entity, EventEmitter, FocusHandle, ScrollHandle, ScrollStrategy,
+    UniformListScrollHandle, Window,
 };
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::InputState;
 
-use date_picker::{date_editor_kind, DateEditor};
+use date_picker::DateEditor;
 use editing::EditableGrid;
-use row::cell_edit_text;
-use widths::{content_column_widths, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
+use widths::{content_column_widths, AUTOFIT_SAMPLE_ROWS, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH};
 
 use crate::model::TableTarget;
 
@@ -138,6 +141,13 @@ pub struct DataGrid {
     export_message: Option<Result<String, String>>,
     null_display: Arc<str>,
     stripe_rows: bool,
+    hovered: Option<pointer::GridHit>,
+    pressed_link: Option<CellPosition>,
+    menu_hit: Option<pointer::GridHit>,
+    ring: Rc<paint::SelectionRing>,
+    find: Option<find::FindBar>,
+    /// Counts changes to rows and columns, so the find index knows its age.
+    revision: u64,
 }
 
 impl DataGrid {
@@ -167,6 +177,12 @@ impl DataGrid {
             export_message: None,
             null_display: Arc::from("NULL"),
             stripe_rows: false,
+            hovered: None,
+            pressed_link: None,
+            menu_hit: None,
+            ring: Rc::default(),
+            find: None,
+            revision: 0,
         }
     }
 
@@ -176,6 +192,11 @@ impl DataGrid {
         window.focus(&self.focus_handle);
     }
 
+    /// Whether the grid or anything inside it, such as the find bar, has focus.
+    pub fn contains_focus(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.focus_handle.contains_focused(window, cx)
+    }
+
     pub fn set_display_preferences(
         &mut self,
         null_display: impl Into<Arc<str>>,
@@ -183,6 +204,7 @@ impl DataGrid {
         cx: &mut Context<Self>,
     ) {
         self.null_display = null_display.into();
+        self.revision += 1;
         self.stripe_rows = stripe_rows;
         cx.notify();
     }
@@ -237,8 +259,14 @@ impl DataGrid {
         } else if result.columns != page.columns {
             return Err("query columns changed between result pages".into());
         }
+        let measured = result.rows.len();
         result.rows.extend(page.rows);
-        self.refit_automatic_columns();
+        self.revision += 1;
+        // Widths come from the first rows only, so later pages cannot change
+        // them.
+        if measured < AUTOFIT_SAMPLE_ROWS {
+            self.refit_automatic_columns();
+        }
         cx.notify();
         Ok(())
     }
@@ -266,6 +294,7 @@ impl DataGrid {
                 self.selecting_cells = false;
                 self.clear_row_selection();
             }
+            self.revision += 1;
             for row in inserted.into_iter().rev() {
                 Arc::make_mut(&mut self.result).rows.remove(row);
             }
@@ -310,144 +339,6 @@ impl DataGrid {
             (-f32::from(self.horizontal_scroll.offset().x)).max(0.),
             f32::from(self.horizontal_scroll.bounds().size.width).max(800.),
         )
-    }
-
-    /// Opens the inline editor on `position`, prefilled with `initial` when
-    /// given, otherwise with the cell's current (pending or original) value.
-    fn begin_edit(
-        &mut self,
-        position: CellPosition,
-        initial: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.reloading || !self.editable.as_ref().is_some_and(EditableGrid::can_edit) {
-            return;
-        }
-        self.commit_editor(cx);
-        let current = initial.unwrap_or_else(|| {
-            self.editable
-                .as_ref()
-                .and_then(|editable| editable.display_value(position.row, position.column))
-                .flatten()
-                .or_else(|| {
-                    self.result
-                        .rows
-                        .get(position.row)
-                        .and_then(|row| row.get(position.column))
-                        .map(cell_edit_text)
-                })
-                .unwrap_or_default()
-        });
-        let date = self
-            .result
-            .columns
-            .get(position.column)
-            .and_then(|column| date_editor_kind(&column.data_type))
-            .map(|kind| DateEditor::new(kind, &current));
-        let time = date.as_ref().and_then(|date| {
-            date.kind.has_time().then(|| {
-                cx.new(|cx| {
-                    InputState::new(window, cx).default_value(date_picker::parse_time(&current))
-                })
-            })
-        });
-        let state = cx.new(|cx| InputState::new(window, cx).default_value(current));
-        // Enter bubbles from the input to `DataGrid::key_down`, which owns
-        // commit-on-Enter; only blur needs a subscription.
-        if date.is_none() {
-            cx.subscribe_in(&state, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur) {
-                    this.commit_editor(cx);
-                }
-            })
-            .detach();
-        }
-        window.focus(&state.focus_handle(cx));
-        self.selection = Some(position);
-        self.selection_anchor = Some(position);
-        self.selecting_cells = false;
-        self.clear_row_selection();
-        self.active_editor = Some(ActiveEditor {
-            position,
-            state,
-            date,
-            time,
-        });
-        cx.notify();
-    }
-
-    fn select_editor_date(&mut self, date: chrono::NaiveDate, cx: &mut Context<Self>) {
-        if let Some(editor) = self
-            .active_editor
-            .as_mut()
-            .and_then(|editor| editor.date.as_mut())
-        {
-            editor.selected = Some(date);
-            editor.month = date.with_day(1).expect("valid date has a first day");
-            cx.notify();
-        }
-    }
-
-    fn shift_editor_month(&mut self, delta: i32, cx: &mut Context<Self>) {
-        if let Some(editor) = self
-            .active_editor
-            .as_mut()
-            .and_then(|editor| editor.date.as_mut())
-        {
-            editor.shift_month(delta);
-            cx.notify();
-        }
-    }
-
-    fn apply_date_editor(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.active_editor.take() else {
-            return;
-        };
-        let Some(date) = editor.date else {
-            self.active_editor = Some(editor);
-            self.commit_editor(cx);
-            return;
-        };
-        let time = editor.time.as_ref().map_or_else(
-            || "00:00:00".to_owned(),
-            |state| state.read(cx).value().to_string(),
-        );
-        let value = date.value(&time);
-        if let Some(editable) = &mut self.editable {
-            self.edit_error = editable
-                .set_value(
-                    editor.position.row,
-                    editor.position.column,
-                    value,
-                    &self.result,
-                )
-                .err();
-        }
-        cx.notify();
-    }
-
-    fn cancel_editor(&mut self, cx: &mut Context<Self>) {
-        self.active_editor = None;
-        cx.notify();
-    }
-
-    fn commit_editor(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.active_editor.take() else {
-            return;
-        };
-        let value = editor.state.read(cx).value().to_string();
-        if let Some(editable) = &mut self.editable {
-            self.edit_error = editable
-                .set_value(
-                    editor.position.row,
-                    editor.position.column,
-                    Some(value),
-                    &self.result,
-                )
-                .err();
-        }
-        cx.notify();
     }
 
     pub fn set_selected_null(&mut self, cx: &mut Context<Self>) {
@@ -521,6 +412,7 @@ impl DataGrid {
         let row = self.result.rows.len();
         let columns = self.result.columns.len();
         editable.insert_row(row);
+        self.revision += 1;
         Arc::make_mut(&mut self.result)
             .rows
             .push(vec![cellar_core::value::CellValue::Null; columns]);
@@ -601,6 +493,8 @@ impl DataGrid {
             return;
         }
         self.commit_editor(cx);
+        self.revision += 1;
+        self.ring.settle();
         let result = Arc::make_mut(&mut self.result);
         let column = result.columns.remove(source);
         result.columns.insert(target, column);
@@ -635,12 +529,14 @@ impl DataGrid {
     }
 
     fn reveal_column(&self, column: usize) {
-        let viewport = f32::from(self.horizontal_scroll.bounds().size.width).max(800.);
+        let scrollbar = view::SCROLLBAR_SIZE * crate::theme::ui_scale();
+        let viewport = f32::from(self.horizontal_scroll.bounds().size.width).max(800.) - scrollbar;
         let current = (-f32::from(self.horizontal_scroll.offset().x)).max(0.);
         let left = ROW_NUMBER_WIDTH + width_sum(&self.column_widths, 0..column);
         let right = left + self.column_widths[column];
-        let next = if left < current {
-            left.max(0.)
+        // The row numbers stay in place and cover the first columns' space.
+        let next = if left < current + ROW_NUMBER_WIDTH {
+            left - ROW_NUMBER_WIDTH
         } else if right > current + viewport {
             right - viewport
         } else {
@@ -672,6 +568,7 @@ impl DataGrid {
         let width = (start_width + f32::from(event.position.x) - start_x)
             .clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
         Arc::make_mut(&mut self.column_widths)[column] = width;
+        self.ring.settle();
         self.widths_user_set.insert(column);
         cx.notify();
     }

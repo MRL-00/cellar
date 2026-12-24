@@ -1,0 +1,11 @@
+[package]
+name = "cellar-find"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Instant search over loaded grid cells, scanned by a Blood SIMD kernel"
+publish = false
+
+[dependencies]
+memchr = "2"
+thiserror = { workspace = true }

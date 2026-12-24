@@ -104,8 +104,14 @@ impl DataGrid {
         self.selection_anchor = self.selection;
         self.selecting_cells = false;
         self.clear_row_selection();
-        self.vertical_scroll
-            .scroll_to_item(row, ScrollStrategy::Center);
+        // Off-screen rows arrive at the edge they came from, so holding an arrow
+        // key scrolls row by row instead of jumping half a screen.
+        let edge = if row < current.row {
+            ScrollStrategy::Top
+        } else {
+            ScrollStrategy::Bottom
+        };
+        self.vertical_scroll.scroll_to_item(row, edge);
         self.reveal_column(column);
         cx.notify();
     }
@@ -226,6 +232,7 @@ impl DataGrid {
                 continue;
             }
             if editable.toggle_delete(row) {
+                self.revision += 1;
                 Arc::make_mut(&mut self.result).rows.remove(row);
                 removed = true;
             }

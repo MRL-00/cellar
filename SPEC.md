@@ -141,6 +141,7 @@ cellar/
 │   ├── cellar-drivers/          # Per-engine drivers
 │   ├── cellar-sql/              # SQL parsing, dialect handling
 │   ├── cellar-diff/             # Pending changes → SQL
+│   ├── cellar-find/             # Search over loaded grid cells
 │   ├── cellar-schema-diff/      # Schema comparison and migration generation
 │   ├── cellar-ai/               # Native provider transports and auth
 │   ├── cellar-secrets/          # Credential storage
@@ -183,6 +184,8 @@ Each driver is responsible for dialect-specific quirks (identifier quoting, type
 - Unique constraint awareness (best-effort)
 - Per-dialect syntax
 - Optimistic concurrency: re-validates rows against the DB before commit
+
+**`cellar-find`** searches the text of loaded grid cells. The scan is written in [Blood](https://blood-lang.org/) and linked as a static library. Builds without a Blood toolchain, and CPUs that cannot run the kernel, use `memchr` with the same results. `CELLAR_REQUIRE_BLOOD=1` turns a missing toolchain into a build error.
 
 **`cellar-secrets`** stores connection credentials. Uses OS keychain (`keyring` crate) on macOS, Windows, and Linux where available. Falls back to a file encrypted with a key derived from a user-supplied master password.
 

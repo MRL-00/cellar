@@ -15,6 +15,7 @@ use super::{
     CellarApp,
 };
 use cellar_desktop_gpui::{
+    grid::DataGrid,
     model::TabKind,
     theme::{
         accent_soft, ui_px, ACCENT, BG, BORDER, BORDER_SEPARATOR, BORDER_STRONG, FG, FG_MUTED,
@@ -575,10 +576,22 @@ impl CellarApp {
         if self.settings_open {
             self.settings_search
                 .update(cx, |search, cx| search.focus(window, cx));
+        } else if let Some(grid) = self.focused_grid(window, cx) {
+            grid.update(cx, |grid, cx| grid.open_find(window, cx));
         } else {
             self.sidebar_filter
                 .update(cx, |filter, cx| filter.focus(window, cx));
         }
+    }
+}
+
+impl CellarApp {
+    fn focused_grid(&self, window: &Window, cx: &gpui::App) -> Option<gpui::Entity<DataGrid>> {
+        let tab = self.model.active_tab()?;
+        let grid = self.grids.get(&tab.id)?;
+        grid.read(cx)
+            .contains_focus(window, cx)
+            .then(|| grid.clone())
     }
 }
 

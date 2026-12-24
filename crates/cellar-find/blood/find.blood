@@ -1,0 +1,93 @@
+/// Substring search over a grid's loaded cells.
+///
+/// Cell texts are joined into one buffer. `ends[i]` is the offset just past
+/// cell `i`, including the 0xFF byte that closes it. 0xFF never occurs in
+/// UTF-8, so a match cannot run from one cell into the next.
+namespace cellar_find
+
+/// Writes the index of each cell that contains `needle` to `out`, in order,
+/// and returns how many it wrote. `out` needs room for every cell.
+///
+/// `rare` and `rarer` are offsets into the needle. The scan stops only where
+/// both of those bytes line up, so uncommon ones make it fastest.
+@export("cellar_find_cells")
+pub fn find_cells(text: [u8], ends: [u32], needle: [u8], rare: u64, rarer: u64, mut out: [u32]) -> u64 {
+    let n = needle.len()
+    if n == 0 || text.len() < n || ends.len() == 0 || out.len() < ends.len() { return 0 }
+    if rare >= n || rarer >= n { return 0 }
+    let a = std.simd.u8x32.splat(needle[rare])
+    let b = std.simd.u8x32.splat(needle[rarer])
+    let scan = Scan { cell: 0, skip: 0, found: 0 }
+    let pos: u64 = 0
+    while pos + n + 127 <= text.len() {
+        let m0 = candidates(text, pos + rare, pos + rarer, a, b)
+        let m1 = candidates(text, pos + rare + 32, pos + rarer + 32, a, b)
+        let m2 = candidates(text, pos + rare + 64, pos + rarer + 64, a, b)
+        let m3 = candidates(text, pos + rare + 96, pos + rarer + 96, a, b)
+        // Merging the masks as integers, not as vectors, is 5x faster on Arm.
+        let low = m0.bitmask().to_u64() | (m1.bitmask().to_u64() << 32)
+        let high = m2.bitmask().to_u64() | (m3.bitmask().to_u64() << 32)
+        if (low | high) != 0 {
+            settle(low, pos, text, ends, needle, mut scan, mut out)
+            settle(high, pos + 64, text, ends, needle, mut scan, mut out)
+        }
+        pos += 128
+    }
+    while pos + n <= text.len() {
+        if text[pos + rare] == needle[rare] { settle(1, pos, text, ends, needle, mut scan, mut out) }
+        pos += 1
+    }
+    scan.found
+}
+
+/// Progress through the cells. Offsets below `skip` belong to a cell that has
+/// already matched.
+@derive(Copy)
+struct Scan { cell: u64, skip: u64, found: u64 }
+
+/// Checks each candidate in `mask`, where bit `i` stands for offset `base + i`.
+@inline(always)
+fn settle(mask: u64, base: u64, text: [u8], ends: [u32], needle: [u8], mut scan: Scan, mut out: [u32]) {
+    let left = mask
+    while left != 0 {
+        let at = base + left.trailing_zeros()
+        left = left & (left - 1)
+        if at >= scan.skip && matches_at(text, needle, at) {
+            scan.cell = cell_at(ends, scan.cell, at)
+            out[scan.found] = scan.cell.to_u32()
+            scan.found += 1
+            scan.skip = ends[scan.cell].to_u64()
+            // Drop the rest of this cell's candidates in one step.
+            let gone = scan.skip - base
+            if gone >= 64 { return }
+            left = left & (std.u64.MAX << gone)
+        }
+    }
+}
+
+@inline(always)
+fn candidates(text: [u8], at_a: u64, at_b: u64, a: simd<u8, 32>, b: simd<u8, 32>) -> simd<bool, 32> {
+    (std.simd.u8x32.load(text, at_a) == a) & (std.simd.u8x32.load(text, at_b) == b)
+}
+
+@inline
+fn matches_at(text: [u8], needle: [u8], at: u64) -> bool {
+    text[at..at + needle.len()] == needle
+}
+
+/// The cell holding offset `at`, searching forward from `from`: doubling steps
+/// to bracket it, then a binary search.
+fn cell_at(ends: [u32], from: u64, at: u64) -> u64 {
+    let low = from
+    let step: u64 = 1
+    while low + step < ends.len() && ends[low + step - 1].to_u64() <= at {
+        low += step
+        step = step * 2
+    }
+    let high = std.num.min(low + step, ends.len() - 1)
+    while low < high {
+        let middle = low + (high - low) / 2
+        if ends[middle].to_u64() <= at { low = middle + 1 } else { high = middle }
+    }
+    low
+}

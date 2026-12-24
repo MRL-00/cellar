@@ -30,6 +30,10 @@ impl DataGrid {
             self.editor_key_down(event, window, cx);
             return;
         }
+        if self.find_has_focus(window, cx) {
+            self.find_key_down(event, window, cx);
+            return;
+        }
         if self.foreign_key_picker.is_some() && event.keystroke.key == "escape" {
             self.foreign_key_picker = None;
             cx.notify();

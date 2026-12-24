@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use gpui::{App, HighlightStyle, StyledText};
+use gpui::{App, HighlightStyle, Hsla, StyledText};
 use gpui_component::Theme as ComponentTheme;
 use serde_json::Value;
 
@@ -62,13 +62,12 @@ impl JsonPalette {
 }
 
 impl HighlightedJson {
-    pub fn styled(self, palette: JsonPalette) -> StyledText {
-        let highlights = self
-            .spans
-            .into_iter()
-            .map(|(range, token)| (range, palette.style(token)))
-            .collect::<Vec<_>>();
-        StyledText::new(self.text).with_highlights(highlights)
+    /// Colored byte ranges, for cells that paint their own text.
+    pub fn colors(&self, palette: &JsonPalette) -> Vec<(Range<usize>, Hsla)> {
+        self.spans
+            .iter()
+            .filter_map(|(range, token)| Some((range.clone(), palette.style(*token).color?)))
+            .collect()
     }
 
     /// Splits pretty output into one styled line each. The expanded popover

@@ -235,6 +235,9 @@ impl EditableGrid {
     }
 
     fn changed_rows(&self, predicate: impl Fn(&PendingRow) -> bool) -> Vec<usize> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
         self.row_keys
             .iter()
             .enumerate()
@@ -248,6 +251,9 @@ impl EditableGrid {
     }
 
     pub(super) fn display_values(&self) -> BTreeMap<(usize, usize), Option<String>> {
+        if self.pending.is_empty() {
+            return BTreeMap::new();
+        }
         self.row_keys
             .iter()
             .enumerate()

@@ -1086,6 +1086,7 @@ dependencies = [
  "cellar-ai",
  "cellar-core",
  "cellar-diff",
+ "cellar-find",
  "cellar-runtime",
  "cellar-schema-diff",
  "cellar-sql",
@@ -1268,6 +1269,14 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "cellar-find"
+version = "1.0.14"
+dependencies = [
+ "memchr",
+ "thiserror 1.0.69",
 ]
 
 [[package]]

@@ -11,7 +11,7 @@ pub(super) const MIN_COLUMN_WIDTH: f32 = 64.;
 pub(super) const MAX_COLUMN_WIDTH: f32 = 600.;
 /// Values considered when fitting a column: enough to settle on a width without
 /// walking a whole page of rows on every reload.
-const AUTOFIT_SAMPLE_ROWS: usize = 200;
+pub(super) const AUTOFIT_SAMPLE_ROWS: usize = 200;
 
 /// Width that fits a header, its type, and the longest sampled value.
 pub(super) fn auto_fit_width(

@@ -70,6 +70,18 @@ impl CellarApp {
                             .item(export_item("SQL", ExportFormat::Sql, export_grid.clone()))
                     }),
             );
+        bar = bar.child(
+            Button::new(SharedString::from(format!("grid-find:{tab_id}")))
+                .child(footer_icon("icons/search.svg", FG))
+                .tooltip("Find in loaded rows (⌘F)")
+                .ghost()
+                .small()
+                .compact()
+                .on_click({
+                    let grid = grid.clone();
+                    move |_, window, cx| grid.update(cx, |grid, cx| grid.open_find(window, cx))
+                }),
+        );
         if editable {
             bar = bar
                 .child(

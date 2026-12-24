@@ -1,0 +1,6 @@
+Package {
+    name: "cellar_find"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    ffi: Ffi { symbols: ["cellar_find_cells"] }
+}

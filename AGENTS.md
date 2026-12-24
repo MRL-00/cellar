@@ -28,6 +28,7 @@ Cellar 1.0 is a native Rust application. The former Tauri/React desktop client h
 - `crates/cellar-drivers/` — concrete database drivers.
 - `crates/cellar-sql/` — SQL parsing, formatting, and dialect behavior.
 - `crates/cellar-diff/` — pending row edits to transactional SQL.
+- `crates/cellar-find/` — search over loaded grid cells; a Blood kernel with a `memchr` fallback.
 - `crates/cellar-schema-diff/` — schema comparison and migration generation.
 - `crates/cellar-secrets/` — OS-keychain credential storage.
 - `crates/cellar-ai/` — native provider transports and authentication.

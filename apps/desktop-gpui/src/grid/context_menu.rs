@@ -157,9 +157,12 @@ impl DataGrid {
                 ExportFormat::Sql,
             ),
         ] {
-            menu = menu.item(copy_item(
+            menu = menu.item(copy_rows_item(
                 label,
-                self.formatted_rows(&selected, format, false),
+                selected.clone(),
+                format,
+                false,
+                grid.clone(),
             ));
         }
         if let Some(editable) = &self.editable {
@@ -192,13 +195,12 @@ impl DataGrid {
                 ("Copy all rows as JSON", ExportFormat::Json),
                 ("Copy all rows as SQL INSERT", ExportFormat::Sql),
             ] {
-                menu = menu.item(copy_item(
+                menu = menu.item(copy_rows_item(
                     label,
-                    self.formatted_rows(
-                        &(0..self.result.rows.len()).collect::<Vec<_>>(),
-                        format,
-                        true,
-                    ),
+                    (0..self.result.rows.len()).collect(),
+                    format,
+                    true,
+                    grid.clone(),
                 ));
             }
         }
@@ -250,9 +252,7 @@ impl DataGrid {
         header: bool,
         clipboard_nulls: bool,
     ) -> String {
-        let mut result: QueryResult = (*self.result).clone();
-        result.columns = self.result.columns[columns.clone()].to_vec();
-        result.rows = rows
+        let rows = rows
             .iter()
             .filter_map(|row| {
                 self.result.rows.get(*row).map(|cells| {
@@ -287,6 +287,18 @@ impl DataGrid {
                 })
             })
             .collect();
+        // Only the copied region: cloning the whole result to copy one cell
+        // stalled the window on large results.
+        let result = QueryResult {
+            columns: self.result.columns[columns].to_vec(),
+            rows,
+            notices: Vec::new(),
+            notice_capture: self.result.notice_capture.clone(),
+            rows_affected: None,
+            duration_ms: 0,
+            truncated: false,
+            total_rows: None,
+        };
         let table = self
             .editable
             .as_ref()
@@ -319,6 +331,26 @@ impl DataGrid {
             cx.notify();
         }
     }
+}
+
+/// Formats the rows when clicked. Doing it for every format while the menu
+/// opened made a right-click wait for the whole result.
+fn copy_rows_item(
+    label: impl Into<SharedString>,
+    rows: Vec<usize>,
+    format: ExportFormat,
+    header: bool,
+    grid: WeakEntity<DataGrid>,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label)
+        .icon(Icon::empty().path("icons/copy.svg"))
+        .on_click(move |_, _, cx: &mut App| {
+            let Some(grid) = grid.upgrade() else {
+                return;
+            };
+            let text = grid.read(cx).formatted_rows(&rows, format, header);
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        })
 }
 
 fn copy_item(label: impl Into<SharedString>, text: String) -> PopupMenuItem {

@@ -11,6 +11,7 @@ default-run = "cellar-desktop-gpui"
 cellar-ai = { path = "../../crates/cellar-ai" }
 cellar-core = { path = "../../crates/cellar-core" }
 cellar-diff = { path = "../../crates/cellar-diff" }
+cellar-find = { path = "../../crates/cellar-find" }
 cellar-runtime = { path = "../../crates/cellar-runtime" }
 cellar-schema-diff = { path = "../../crates/cellar-schema-diff" }
 cellar-sql = { path = "../../crates/cellar-sql" }

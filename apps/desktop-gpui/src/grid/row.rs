@@ -1,26 +1,18 @@
-use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
+use std::fmt::Write as _;
 
 use cellar_core::{
-    query::{QueryResult, SortDirection},
+    query::SortDirection,
     value::{CellValue, ColumnMeta},
 };
 use gpui::{
-    div, prelude::*, px, App, Context, IntoElement, MouseButton, Pixels, Point, Render, RenderOnce,
-    SharedString, WeakEntity, Window,
+    div, prelude::*, px, Context, IntoElement, MouseButton, Pixels, Point, Render, SharedString,
+    WeakEntity, Window,
 };
 use gpui_component::menu::ContextMenuExt;
 use gpui_component::Icon;
 
-use super::json::JsonPalette;
-use super::rich::rich_cell_content;
-use super::{
-    width_sum, CellPosition, CellRange, DataGrid, DragColumn, ROW_NUMBER_WIDTH,
-};
-use crate::theme::{
-    accent, accent_soft, ACCENT, ACCENT_FG, BORDER_DIVIDER, DELETE_SOFT, FG, FG_MUTED,
-    FG_SECONDARY, GRID_LINE, INSERT_SOFT, PANEL, PANEL_MUTED, PANEL_RAISED, PROD, UPDATE_SOFT,
-    WARN,
-};
+use super::{DataGrid, DragColumn};
+use crate::theme::{accent, ACCENT, FG, FG_MUTED, GRID_LINE, PANEL, PANEL_RAISED, WARN};
 
 struct DragPreview {
     label: String,
@@ -37,158 +29,6 @@ impl Render for DragPreview {
                 .border_1()
                 .border_color(ACCENT)
                 .child(self.label.clone()),
-        )
-    }
-}
-
-#[derive(IntoElement)]
-pub(super) struct GridRow {
-    pub result: Arc<QueryResult>,
-    pub row: usize,
-    pub columns: Range<usize>,
-    pub selection: Option<CellPosition>,
-    pub cell_selection: Option<CellRange>,
-    pub row_selected: bool,
-    pub pending: Arc<BTreeMap<(usize, usize), Option<String>>>,
-    pub foreign_key_columns: Arc<BTreeSet<usize>>,
-    pub foreign_key_unavailable_columns: Arc<BTreeSet<usize>>,
-    pub inserted: bool,
-    pub deleted: bool,
-    pub editable: bool,
-    pub null_display: Arc<str>,
-    pub stripe_rows: bool,
-    pub grid: WeakEntity<DataGrid>,
-    pub column_widths: Arc<Vec<f32>>,
-    pub json_palette: JsonPalette,
-}
-
-impl RenderOnce for GridRow {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let total_columns = self.result.columns.len();
-        let row_background = if self.row_selected {
-            accent_soft()
-        } else {
-            row_background(self.stripe_rows, self.row)
-        };
-        let row_tint = if self.deleted {
-            DELETE_SOFT.rgba()
-        } else if self.inserted {
-            INSERT_SOFT.rgba()
-        } else {
-            row_background
-        };
-        div()
-            .flex()
-            .h(px(crate::theme::row_height()))
-            .w(px(
-                ROW_NUMBER_WIDTH + width_sum(&self.column_widths, 0..total_columns)
-            ))
-            .bg(row_tint)
-            .border_b_1()
-            .border_color(BORDER_DIVIDER)
-            .child(self.row_number_cell())
-            .child(
-                div()
-                    .w(px(width_sum(&self.column_widths, 0..self.columns.start)))
-                    .flex_shrink_0(),
-            )
-            .children(self.columns.clone().map(|column| self.cell(column)))
-            .child(
-                div()
-                    .w(px(width_sum(
-                        &self.column_widths,
-                        self.columns.end..total_columns,
-                    )))
-                    .flex_shrink_0(),
-            )
-    }
-}
-
-fn row_background(stripe_rows: bool, row: usize) -> gpui::Rgba {
-    if !stripe_rows || row.is_multiple_of(2) {
-        PANEL.rgba()
-    } else {
-        PANEL_MUTED.rgba()
-    }
-}
-
-impl GridRow {
-    fn row_number_cell(&self) -> impl IntoElement {
-        div()
-            .w(px(ROW_NUMBER_WIDTH))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .text_size(px(11.))
-            .text_color(FG_MUTED)
-            .when(self.row_selected, |element| element.bg(ACCENT).text_color(ACCENT_FG))
-            .when(
-                !self.row_selected
-                    && self.selection.is_some_and(|selection| selection.row == self.row),
-                |element| element.bg(accent_soft()),
-            )
-            .child((self.row + 1).to_string())
-            .on_mouse_down(MouseButton::Left, {
-                let grid = self.grid.clone();
-                let row = self.row;
-                move |event, window, cx| {
-                    grid.update(cx, |grid, cx| {
-                        grid.select_row(
-                            row,
-                            event.modifiers.secondary(),
-                            event.modifiers.shift,
-                            window,
-                            cx,
-                        );
-                    })
-                    .ok();
-                }
-            })
-            .context_menu({
-                let grid = self.grid.clone();
-                let row = self.row;
-                move |menu, window, cx| {
-                    let Some(entity) = grid.upgrade() else {
-                        return menu;
-                    };
-                    entity.update(cx, |this, grid_cx| {
-                        if !this.selected_rows.contains(&row) {
-                            this.select_row(row, false, false, window, grid_cx);
-                        }
-                        this.row_context_menu(menu, row, grid.clone())
-                    })
-                }
-            })
-    }
-
-    fn cell(&self, column: usize) -> impl IntoElement {
-        grid_cell(
-            Arc::clone(&self.result),
-            self.row,
-            column,
-            self.cell_selection.is_some_and(|selection| {
-                selection.contains(CellPosition {
-                    row: self.row,
-                    column,
-                })
-            }),
-            self.pending.get(&(self.row, column)).cloned(),
-            self.foreign_key_columns.contains(&column),
-            self.foreign_key_unavailable_columns.contains(&column),
-            self.inserted,
-            self.deleted,
-            self.editable,
-            Arc::clone(&self.null_display),
-            if self.row_selected {
-                accent_soft()
-            } else {
-                row_background(self.stripe_rows, self.row)
-            },
-            self.column_widths[column],
-            self.json_palette,
-            self.grid.clone(),
         )
     }
 }
@@ -340,167 +180,37 @@ pub fn column_type_icon(
     }
 }
 
-fn grid_cell(
-    result: Arc<QueryResult>,
-    row: usize,
-    column: usize,
-    selected: bool,
-    pending: Option<Option<String>>,
-    foreign_key: bool,
-    foreign_key_unavailable: bool,
-    inserted: bool,
-    deleted: bool,
-    editable: bool,
-    null_display: Arc<str>,
-    row_background: gpui::Rgba,
-    width: f32,
-    json_palette: JsonPalette,
-    grid: WeakEntity<DataGrid>,
-) -> impl IntoElement {
-    let value = result.rows.get(row).and_then(|row| row.get(column));
-    let menu_grid = grid.clone();
-    let is_pending = pending.is_some();
-    let (text, is_null) = match pending {
-        Some(Some(value)) => (value, false),
-        Some(None) => (null_display.to_string(), true),
-        None => (
-            value
-                .map(|value| cell_text(value, &null_display))
-                .unwrap_or_else(|| null_display.to_string()),
-            value.is_none_or(CellValue::is_null),
-        ),
+/// Appends what a cell shows for `value`.
+pub(super) fn write_cell(out: &mut String, value: &CellValue, null_display: &str) {
+    let written = match value {
+        CellValue::Null => out.write_str(null_display),
+        CellValue::Bool(value) => write!(out, "{value}"),
+        CellValue::Int(value) => write!(out, "{value}"),
+        CellValue::Float(value) => write!(out, "{value}"),
+        CellValue::Numeric(value) | CellValue::Text(value) => out.write_str(value),
+        CellValue::Bytes(value) => write!(out, "<{} bytes>", value.len()),
+        CellValue::Json(value) => write!(out, "{value}"),
+        CellValue::Uuid(value) => write!(out, "{value}"),
+        CellValue::Date(value) => write!(out, "{value}"),
+        CellValue::Time(value) => write!(out, "{value}"),
+        CellValue::Timestamp(value) => write!(out, "{value}"),
+        CellValue::TimestampTz(value) => out.write_str(&value.to_rfc3339()),
     };
-    let text = inline_text(&text);
-    let cell_content = if is_pending {
-        div().truncate().child(text).into_any_element()
-    } else {
-        rich_cell_content(&result, row, column, selected, text, json_palette)
-    };
-    let link_grid = grid.clone();
-    let content = if foreign_key {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .child(
-                div()
-                    .id(SharedString::from(format!("fk-link:{row}:{column}")))
-                    .flex_shrink_0()
-                    .text_color(if is_null || foreign_key_unavailable {
-                        FG_MUTED
-                    } else {
-                        ACCENT
-                    })
-                    .child(Icon::empty().path("icons/type-link.svg").size(px(9.)))
-                    .when(!foreign_key_unavailable, |element| {
-                        element.on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            link_grid
-                                .update(cx, |grid, cx| grid.open_foreign_key_cell(row, column, cx))
-                                .ok();
-                        })
-                    }),
-            )
-            .child(cell_content)
-            .into_any_element()
-    } else {
-        cell_content
-    };
-    div()
-        .id(SharedString::from(format!("cell:{row}:{column}")))
-        .group("grid-cell")
-        .cursor_pointer()
-        .w(px(width))
-        .h_full()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .px(px(10.))
-        .border_l_1()
-        .border_color(GRID_LINE)
-        .bg(if deleted {
-            DELETE_SOFT.rgba()
-        } else if inserted {
-            INSERT_SOFT.rgba()
-        } else if is_pending {
-            UPDATE_SOFT.rgba()
-        } else if selected {
-            accent_soft()
-        } else {
-            row_background
-        })
-        .text_color(if deleted {
-            PROD
-        } else if is_null {
-            FG_MUTED
-        } else {
-            FG_SECONDARY
-        })
-        .whitespace_nowrap()
-        .truncate()
-        .child(content)
-        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            grid.update(cx, |grid, cx| {
-                let position = CellPosition { row, column };
-                if editable && event.click_count >= 2 {
-                    // The grid root's focus-on-mouse-down runs after this
-                    // listener in the bubble phase and would pull focus back
-                    // off the freshly focused cell input.
-                    window.prevent_default();
-                    grid.begin_edit(position, None, window, cx);
-                } else {
-                    grid.select(position, event.modifiers.shift, window, cx);
-                }
-            })
-            .ok();
-        })
-        .on_mouse_move({
-            let grid = menu_grid.clone();
-            move |event, _, cx| {
-                grid.update(cx, |grid, cx| {
-                    if event.dragging() {
-                        grid.extend_cell_selection(CellPosition { row, column }, cx)
-                    } else {
-                        grid.finish_cell_selection(cx);
-                    }
-                })
-                .ok();
-            }
-        })
-        .context_menu(move |menu, _, cx| {
-            let Some(entity) = menu_grid.upgrade() else {
-                return menu;
-            };
-            entity.update(cx, |this, _| {
-                this.cell_context_menu(menu, row, column, menu_grid.clone())
-            })
-        })
+    debug_assert!(written.is_ok(), "writing to a String cannot fail");
 }
 
-fn inline_text(text: &str) -> String {
-    if !text.contains(['\n', '\r']) {
-        return text.to_owned();
-    }
-    text.replace("\r\n", "⏎")
-        .replace('\n', "⏎")
-        .replace('\r', "⏎")
-}
-
-fn cell_text(value: &CellValue, null_display: &str) -> String {
-    match value {
-        CellValue::Null => null_display.into(),
-        CellValue::Bool(value) => value.to_string(),
-        CellValue::Int(value) => value.to_string(),
-        CellValue::Float(value) => value.to_string(),
-        CellValue::Numeric(value) | CellValue::Text(value) => value.clone(),
-        CellValue::Bytes(value) => format!("<{} bytes>", value.len()),
-        CellValue::Json(value) => value.to_string(),
-        CellValue::Uuid(value) => value.to_string(),
-        CellValue::Date(value) => value.to_string(),
-        CellValue::Time(value) => value.to_string(),
-        CellValue::Timestamp(value) => value.to_string(),
-        CellValue::TimestampTz(value) => value.to_rfc3339(),
-    }
+/// Numbers line up on the right so their magnitudes compare at a glance.
+pub(super) fn is_numeric_type(data_type: &str) -> bool {
+    let data_type = data_type.to_ascii_lowercase();
+    !data_type.ends_with("[]")
+        && !["interval", "point"]
+            .iter()
+            .any(|kind| data_type.contains(kind))
+        && [
+            "int", "serial", "numeric", "decimal", "real", "double", "float", "money", "number",
+        ]
+        .iter()
+        .any(|kind| data_type.contains(kind))
 }
 
 pub(super) fn cell_edit_text(value: &CellValue) -> String {
@@ -513,7 +223,11 @@ pub(super) fn cell_edit_text(value: &CellValue) -> String {
             }
             text
         }
-        value => cell_text(value, "NULL"),
+        value => {
+            let mut text = String::new();
+            write_cell(&mut text, value, "NULL");
+            text
+        }
     }
 }
 
@@ -521,21 +235,23 @@ pub(super) fn cell_edit_text(value: &CellValue) -> String {
 mod tests {
     use cellar_core::value::CellValue;
 
-    use super::{cell_text, column_type_icon, inline_text, row_background};
-    use crate::theme::{PANEL, PANEL_MUTED};
+    use super::{column_type_icon, is_numeric_type, write_cell};
 
     #[test]
-    fn grid_display_preferences_control_nulls_and_stripes() {
-        assert_eq!(cell_text(&CellValue::Null, "∅"), "∅");
-        assert_eq!(row_background(false, 1), PANEL.rgba());
-        assert_eq!(row_background(true, 1), PANEL_MUTED.rgba());
+    fn the_null_preference_controls_what_null_cells_show() {
+        let mut text = String::new();
+        write_cell(&mut text, &CellValue::Null, "∅");
+        assert_eq!(text, "∅");
     }
 
     #[test]
-    fn inline_text_keeps_cells_on_one_line() {
-        assert_eq!(inline_text("plain"), "plain");
-        assert_eq!(inline_text("a\nb\nc"), "a⏎b⏎c");
-        assert_eq!(inline_text("a\r\nb\rc"), "a⏎b⏎c");
+    fn only_numbers_align_right() {
+        for number in ["int8", "NUMERIC(10,2)", "double precision", "bigserial"] {
+            assert!(is_numeric_type(number), "{number}");
+        }
+        for other in ["interval", "int4[]", "text", "uuid", "point"] {
+            assert!(!is_numeric_type(other), "{other}");
+        }
     }
 
     #[test]

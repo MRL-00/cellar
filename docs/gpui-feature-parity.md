@@ -178,10 +178,22 @@ the release link measured 3,402 ms; cold-cache
 startup remains open until that one-time GPUI/font-cache cost is isolated or
 removed.
 
-The optimized production-grid check (`pnpm perf:native:grid`) drives selection,
-vertical reveal, horizontal reveal, layout, and paint for 240 frames against
-10,000 rows by 500 columns. It measured 119.6 mean fps and a 9.55 ms p95 frame
-interval on the development Mac.
+`pnpm perf:native:grid` times the grid's CPU frame (element build, layout, and
+paint into GPUI's scene) and fails when a scenario's p99 exceeds 8.33 ms, one
+frame at 120 Hz. GPU and display time are not included. On a virtual Apple M6
+with 10,000 rows, median of three runs against 1.0.14:
+
+| Scenario | 1.0.14 mean / p99 | Painted grid mean / p99 |
+|---|---|---|
+| Scroll, 24 columns | 6.17 / 16.65 ms | 0.36 / 0.40 ms |
+| Jump, 500 columns | 27.13 / 31.91 ms | 1.42 / 1.65 ms |
+| Scroll with JSON | 7.20 / 20.11 ms | 0.35 / 0.39 ms |
+| Move selection | 5.19 / 25.40 ms | 0.44 / 1.46 ms |
+
+Find scans 240,000 cells (5.1 MB of text) in 0.12 to 0.81 ms on the same Mac.
+`cargo run --release -p cellar-find --example find-perf` compares its Blood
+kernel with `memchr`. The kernel is about 3x faster on dense matches, within 6%
+on three queries, and 10% to 22% slower on two.
 
 ## Removal gate
 
