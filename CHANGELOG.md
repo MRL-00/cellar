@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.15
+
+### Features
+
+- **Find in loaded rows** — ⌘F with the grid focused, or the search button in
+  the table footer, highlights every match in the rows already loaded. Enter
+  and Shift+Enter step through them.
+
+### Improvements
+
+- **A much faster grid** — the grid now paints its cells directly, so
+  scrolling, moving the selection, and streaming results take far less time.
+- **A calmer grid** — row numbers stay in place while you scroll sideways,
+  numbers align right, the selection outline glides between cells, and rows
+  marked for deletion are struck through.
+
+### Bug fixes
+
+- **The expand button is visible** — JSON, array, and other rich cells show the
+  icon for opening the full value.
+
 ## 1.0.14
 
 ### Features
